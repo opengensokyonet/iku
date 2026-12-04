@@ -31,9 +31,9 @@ async fn read_part_then_skip<F: ReadChunk<Metadata = ()>, A: ReceiverAccess<Fami
         .await
         .map_err(|_| "first header")?
         .ok_or("no first header")?;
-    let mut value = io.compose(header.value_limit());
+    let mut value = header.value_limit(&mut *io);
     let part = value.read_array::<2>().await.map_err(|_| "part")?.value;
-    let rest = value.into_state().0;
+    let rest = value.into_parts().quota;
     io.skip_capsule_value(rest).await.map_err(|_| "skip")?;
     let next = io.read_capsule_header().await.map_err(|_| "next header")?;
     Ok((part, rest, next))
@@ -53,7 +53,7 @@ macro_rules! read_past_value {
                 .await
                 .map_err(|_| "header")?
                 .ok_or("no header")?;
-            let mut value = io.compose(header.value_limit());
+            let mut value = header.value_limit(io);
             match value.read_array::<$count>().await {
                 Ok(_) => Ok(None),
                 Err(nitori_io::calls::ReadArrayError::Incomplete { source }) => {
@@ -257,9 +257,13 @@ fn header_leaves_value_unread() {
 
 #[test]
 fn value_limit_is_the_length() {
-    assert_eq!(header(0, 0).value_limit().0, 0);
-    assert_eq!(header(0, 1234).value_limit().0, 1234);
-    assert_eq!(header(0, (1 << 62) - 1).value_limit().0, (1 << 62) - 1);
+    let input: &[u8] = &[];
+    assert_eq!(*header(0, 0).value_limit(input).quota(), 0);
+    assert_eq!(*header(0, 1234).value_limit(input).quota(), 1234);
+    assert_eq!(
+        *header(0, (1 << 62) - 1).value_limit(input).quota(),
+        (1 << 62) - 1
+    );
 }
 
 #[test]

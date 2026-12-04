@@ -13,10 +13,9 @@ use snafu::{ResultExt, Snafu};
 /// it, between two capsules.
 ///
 /// The header keeps the widths of the encodings it was read from. It reads
-/// from streams without metadata. The value
-/// follows: compose the stream with [`CapsuleHeader::value_limit`] to read it
-/// as a stream of its own, which ends where the value does, or drop it with
-/// [`skip_capsule_value`].
+/// from streams without metadata. The value follows. Wrap the stream with
+/// [`CapsuleHeader::value_limit`] to read up to the end of the value, or
+/// drop the value with [`skip_capsule_value`].
 ///
 /// A stream that ends inside the header is a truncated capsule, which the
 /// recipient treats as a malformed or incomplete message (RFC 9297 §3.3);
@@ -59,18 +58,19 @@ pub enum ReadCapsuleHeaderError<E> {
 }
 
 impl CapsuleHeader {
-    /// The read budget of the value: `io.compose(header.value_limit())` reads
-    /// the value and then ends, so that what reads it cannot read into the
-    /// next capsule.
+    /// Wraps `io` with the capsule value's length as its read quota.
+    /// `header.value_limit(&mut *io)` borrows the stream and stops reads at
+    /// the end of the value, before the next capsule.
     ///
-    /// The budget left afterwards, from `into_state`, is what of the value
-    /// is still unread. A recipient that parses a capsule type it knows
+    /// The quota left afterwards, from [`ReadLimit::quota`] or
+    /// [`ReadLimit::into_parts`], is the number of unread bytes in the value.
+    /// A recipient that parses a capsule type it knows
     /// treats bytes left after the fields that the type defines as a
     /// malformed capsule (RFC 9297 §3.3); only a capsule that is dropped
     /// whole, such as one of an unknown type, has its rest skipped with
     /// [`skip_capsule_value`].
-    pub fn value_limit(self) -> ReadLimit<u64> {
-        ReadLimit(self.length().get())
+    pub fn value_limit<IO>(self, io: IO) -> ReadLimit<IO, u64> {
+        ReadLimit::new(io, self.length().get())
     }
 }
 
@@ -96,7 +96,7 @@ pub async fn skip_capsule_value<F: ReadChunk, A: ReceiverAccess<Family = F>>(
     length: u64,
 ) -> Result<(), SkipCapsuleValueError<F::Error>> {
     let mut completed = 0u64;
-    let mut value = io.compose(ReadLimit(length));
+    let mut value = ReadLimit::new(io, length);
     while completed < length {
         match value.read_chunk(SKIP_CHUNK_MAXIMUM).await {
             Ok(Some(segment)) => {

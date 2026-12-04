@@ -9,10 +9,9 @@
 //! - [`read_capsule_header`] reads a [`CapsuleHeader`] ([`CapsuleType`] and
 //!   length, with the widths of their encodings), or ends at the end of the
 //!   stream;
-//! - the value is the stream itself, composed with
-//!   [`CapsuleHeader::value_limit`] so that it ends where the value does: a
-//!   reader of the value, such as the parser of a capsule type, reads it at
-//!   its own pace, and the stream waits for it;
+//! - [`CapsuleHeader::value_limit`] wraps the stream with the value's length
+//!   as its read quota. A parser can read at its own pace up to the end of
+//!   the value;
 //! - [`skip_capsule_value`] drops a value, or what is left of one;
 //! - [`write_capsule_header`] writes a header; the caller writes the value.
 //!

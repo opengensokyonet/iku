@@ -1,7 +1,9 @@
 //! Reading and writing a capsule header on a borrowed stream are `Send`
 //! when the stream is.
+#![feature(impl_trait_in_assoc_type)]
+
 use iku_capsule::{CapsuleHeader, CapsuleType, read_capsule_header, write_capsule_header};
-use nitori_call::{ConstructedAccess, ReceiverAccess};
+use nitori_call::{ReceiverAccess, call};
 use nitori_io::{Read, Write};
 use sakuya_var_int::VarInt;
 
@@ -23,23 +25,36 @@ async fn write_through<I: ReceiverAccess<Family: Write<(), Report = ()>>>(
     write_capsule_header(io, header).await.is_ok()
 }
 
+#[call]
+async fn read_headers<F: Read<Metadata = (), Error = !>>(io: &mut impl ReceiverAccess<Family = F>) {
+    let first = read_capsule_header(io).await.unwrap().unwrap();
+    assert_eq!(first.length_field().get(), VarInt::from_u32(5));
+    let second = read_through(io).await.unwrap();
+    assert_eq!(second.length_field().get(), VarInt::from_u32(2));
+    let third = read_through(&mut &mut *io).await.unwrap();
+    assert_eq!(third.length_field().get(), VarInt::from_u32(0));
+}
+
 #[test]
 fn reading_a_header_from_a_borrowed_stream_is_send() {
-    let mut io = ConstructedAccess::new(&[0x00, 0x05, 0x01, 0x02, 0x3f, 0x00][..]);
-    let first = send(read_capsule_header(&mut io)).unwrap().unwrap();
-    assert_eq!(first.length_field().get(), VarInt::from_u32(5));
-    let second = send(read_through(&mut io)).unwrap();
-    assert_eq!(second.length_field().get(), VarInt::from_u32(2));
-    let third = send(read_through(&mut &mut io)).unwrap();
-    assert_eq!(third.length_field().get(), VarInt::from_u32(0));
+    let mut io = &[0x00, 0x05, 0x01, 0x02, 0x3f, 0x00][..];
+    send(io.read_headers_unpin());
+}
+
+#[call]
+async fn write_headers<F: Write<(), Report = (), Error = !>>(
+    io: &mut impl ReceiverAccess<Family = F>,
+    header: CapsuleHeader,
+) {
+    write_capsule_header(io, header).await.unwrap();
+    assert!(write_through(io, header).await);
+    assert!(write_through(&mut &mut *io, header).await);
 }
 
 #[test]
 fn writing_a_header_into_a_borrowed_stream_is_send() {
     let header = CapsuleHeader::new(CapsuleType::new(VarInt::from_u32(0)), VarInt::from_u32(5));
-    let mut io = ConstructedAccess::new(Vec::new());
-    send(write_capsule_header(&mut io, header)).unwrap();
-    assert!(send(write_through(&mut io, header)));
-    assert!(send(write_through(&mut &mut io, header)));
-    assert_eq!(io.into_inner(), [0x00, 0x05].repeat(3));
+    let mut io = Vec::new();
+    send(io.write_headers_unpin(header));
+    assert_eq!(io, [0x00, 0x05].repeat(3));
 }
