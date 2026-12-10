@@ -37,9 +37,9 @@ pub enum FieldIndexing {
     /// it.
     NoInsert,
     /// The line must never be inserted into a dynamic table or have its value
-    /// referenced from one (`N=1` in [RFC 7541] §6.2.3 and [RFC 9204] §4.5.5;
+    /// referenced from one (`N=1` in [RFC 7541] §6.2.3 and [RFC 9204] §4.5.4–§4.5.6;
     /// name references remain allowed), and intermediaries must preserve this
-    /// policy when forwarding.
+    /// policy when forwarding ([RFC 7541] §7.1.3, [RFC 9204] §7.1.3).
     ///
     /// [RFC 7541]: https://www.rfc-editor.org/rfc/rfc7541.html
     /// [RFC 9204]: https://www.rfc-editor.org/rfc/rfc9204.html

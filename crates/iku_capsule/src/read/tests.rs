@@ -378,7 +378,7 @@ fn skip_progress_accepts_completed_less_than_length() {
 
 #[test]
 fn skip_progress_rejects_completed_at_or_above_length() {
-    for (length, completed) in [(0, 0), (5, 5), (5, 6), (0, 1)] {
+    for (length, completed) in [(0, 0), (5, 5), (5, 6), (0, 1), (u64::MAX, u64::MAX)] {
         let error = SkipProgress::new(length, completed).unwrap_err();
         assert_eq!(error.length(), length);
         assert_eq!(error.completed(), completed);
@@ -550,5 +550,9 @@ mod failing {
         assert_eq!(error.progress(), SkipProgress::new(10, 3).unwrap());
         assert_eq!((error.length(), error.completed()), (10, 3));
         assert!(matches!(error, SkipCapsuleValueError::Receiver { .. }));
+        assert_eq!(
+            error.to_string(),
+            "reading failed after 3 of 10 bytes of a capsule value"
+        );
     }
 }

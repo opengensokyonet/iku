@@ -193,8 +193,8 @@ impl InvalidSkipProgressError {
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub(crate)))]
 pub enum SkipCapsuleValueError<E> {
-    /// The stream ended after `completed` of the `length` bytes: the capsule
-    /// is truncated (§3.3).
+    /// The stream ended after [`Self::completed`] of the [`Self::length`] bytes:
+    /// the capsule is truncated (§3.3).
     #[snafu(display(
         "the stream ended after {} of {} bytes of a capsule value",
         progress.completed(),
@@ -204,7 +204,7 @@ pub enum SkipCapsuleValueError<E> {
         /// How far skipping got before the stream ended.
         progress: SkipProgress,
     },
-    /// Reading failed after `completed` of the `length` bytes.
+    /// Reading failed after [`Self::completed`] of the [`Self::length`] bytes.
     #[snafu(display(
         "reading failed after {} of {} bytes of a capsule value",
         progress.completed(),

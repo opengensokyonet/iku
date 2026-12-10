@@ -1,5 +1,5 @@
 use super::*;
-use crate::field::{FieldLine, FieldValue};
+use crate::field::{FieldIndexing, FieldLine, FieldValue};
 use alloc::vec;
 use bytes::Bytes;
 
@@ -319,4 +319,50 @@ fn remove_connection_specific_with_many_options_and_lines() {
         expected.push(alloc::format!("keep-{i}").into_bytes());
     }
     assert_eq!(names(&fields), expected);
+}
+
+#[test]
+fn remove_connection_specific_preserves_indexing_of_kept_lines() {
+    let mut fields: FieldSection = [
+        FieldLine {
+            name: name("connection"),
+            value: value("x-drop"),
+            indexing: FieldIndexing::Allow,
+        },
+        FieldLine {
+            name: name("x-never"),
+            value: value("secret"),
+            indexing: FieldIndexing::Never,
+        },
+        FieldLine {
+            name: name("x-drop"),
+            value: value("gone"),
+            indexing: FieldIndexing::Never,
+        },
+        FieldLine {
+            name: name("x-no-insert"),
+            value: value("ephemeral"),
+            indexing: FieldIndexing::NoInsert,
+        },
+        FieldLine {
+            name: name("cookie"),
+            value: value("a=1"),
+            indexing: FieldIndexing::Allow,
+        },
+    ]
+    .into_iter()
+    .collect();
+    remove_connection_specific(&mut fields);
+    let kept: Vec<(&[u8], FieldIndexing)> = fields
+        .iter()
+        .map(|line| (line.name.as_bytes(), line.indexing))
+        .collect();
+    assert_eq!(
+        kept,
+        vec![
+            (&b"x-never"[..], FieldIndexing::Never),
+            (&b"x-no-insert"[..], FieldIndexing::NoInsert),
+            (&b"cookie"[..], FieldIndexing::Allow),
+        ]
+    );
 }
