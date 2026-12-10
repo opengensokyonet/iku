@@ -16,8 +16,9 @@
 //! - [`token`]: tokens ([`token::Token`], RFC 9110 §5.6.2), which methods and
 //!   field names are made of.
 //! - [`field`]: field names ([`field::FieldName`]), field values
-//!   ([`field::FieldValue`]) and field sections ([`field::FieldSection`]),
-//!   with the members of list-based field values.
+//!   ([`field::FieldValue`]), field lines with their compression indexing policy
+//!   ([`field::FieldLine`], [`field::FieldIndexing`]), and field sections
+//!   ([`field::FieldSection`]), with the members of list-based field values.
 //! - [`method`]: request methods ([`method::Method`]).
 //! - [`status`]: status codes ([`status::StatusCode`]).
 //! - [`target`]: request targets ([`target::RequestTarget`]), made of the

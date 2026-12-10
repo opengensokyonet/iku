@@ -7,7 +7,7 @@
 //! with `canonical`, or with the raw lines joined by `, `.
 
 use bytes::Bytes;
-use iku_semantics::field::{FieldName, FieldSection, FieldValue};
+use iku_semantics::field::{FieldLine, FieldName, FieldSection, FieldValue};
 use iku_structured_fields::{BareItem, Dictionary, InnerList, Item, List, ListMember, Parameters};
 use serde_json::{Value, json};
 
@@ -89,7 +89,7 @@ fn run(header_type: &str, raw: &[String]) -> Result<(Value, Option<String>), Str
         // and makes the line not a field value, which counts as a failure.
         let value = FieldValue::new(Bytes::copy_from_slice(line.trim_matches(' ').as_bytes()))
             .map_err(|e| format!("not a field value: {e}"))?;
-        fields.append(name.clone(), value);
+        fields.append(FieldLine::with_default_indexing(name.clone(), value));
     }
     let line = |value: FieldValue| String::from_utf8_lossy(value.as_bytes()).into_owned();
     match header_type {

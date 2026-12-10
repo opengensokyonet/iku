@@ -1,4 +1,5 @@
 use super::*;
+use crate::field::FieldIndexing;
 use alloc::format;
 use alloc::vec;
 use bytes::Bytes;
@@ -11,14 +12,18 @@ fn value(text: &'static str) -> FieldValue {
     FieldValue::new(Bytes::from_static(text.as_bytes())).unwrap()
 }
 
+fn line(n: &'static str, v: &'static str) -> FieldLine {
+    FieldLine::with_default_indexing(name(n), value(v))
+}
+
 fn section(lines: &[(&'static str, &'static str)]) -> FieldSection {
-    lines.iter().map(|&(n, v)| (name(n), value(v))).collect()
+    lines.iter().map(|&(n, v)| line(n, v)).collect()
 }
 
 fn pairs(fields: &FieldSection) -> Vec<(Vec<u8>, Vec<u8>)> {
     fields
         .iter()
-        .map(|(n, v)| (n.as_bytes().to_vec(), v.as_bytes().to_vec()))
+        .map(|l| (l.name.as_bytes().to_vec(), l.value.as_bytes().to_vec()))
         .collect()
 }
 
@@ -51,15 +56,40 @@ fn with_capacity_makes_an_empty_section() {
 #[test]
 fn append_keeps_order_and_repeated_names() {
     let mut fields = FieldSection::new();
-    fields.append(name("b"), value("1"));
-    fields.append(name("a"), value("2"));
-    fields.append(name("b"), value("3"));
+    fields.append(line("b", "1"));
+    fields.append(line("a", "2"));
+    fields.append(line("b", "3"));
     assert_eq!(fields.len(), 3);
     assert!(!fields.is_empty());
     assert_eq!(
         pairs(&fields),
         vec![pair("b", "1"), pair("a", "2"), pair("b", "3")]
     );
+}
+
+#[test]
+fn iter_mut_updates_indexing_policy() {
+    let mut fields = section(&[("x-a", "1"), ("x-b", "2")]);
+    for entry in fields.iter_mut() {
+        if entry.name == name("x-b") {
+            entry.indexing = FieldIndexing::NoInsert;
+        }
+    }
+    let policies: Vec<FieldIndexing> = fields.iter().map(|l| l.indexing).collect();
+    assert_eq!(
+        policies,
+        vec![FieldIndexing::Allow, FieldIndexing::NoInsert]
+    );
+}
+
+#[test]
+fn into_iter_for_refs_visits_lines_and_allows_mutation() {
+    let mut fields = section(&[("x-a", "1"), ("x-b", "2")]);
+    for entry in &mut fields {
+        entry.indexing = FieldIndexing::Never;
+    }
+    let collected: Vec<FieldIndexing> = (&fields).into_iter().map(|l| l.indexing).collect();
+    assert_eq!(collected, vec![FieldIndexing::Never, FieldIndexing::Never]);
 }
 
 #[test]
@@ -207,16 +237,41 @@ fn remove_all_returns_how_many_lines_went() {
 #[test]
 fn retain_keeps_matching_lines_in_order() {
     let mut fields = section(&[("a", "1"), ("b", "2"), ("a", "3"), ("c", "4")]);
-    fields.retain(|n, v| *n != name("b") && v.as_bytes() != b"4");
+    fields.retain(|l| l.name != name("b") && l.value.as_bytes() != b"4");
     assert_eq!(pairs(&fields), vec![pair("a", "1"), pair("a", "3")]);
+}
+
+#[test]
+fn retain_can_filter_by_indexing() {
+    let mut fields: FieldSection = [
+        FieldLine {
+            name: name("a"),
+            value: value("1"),
+            indexing: FieldIndexing::Allow,
+        },
+        FieldLine {
+            name: name("b"),
+            value: value("2"),
+            indexing: FieldIndexing::Never,
+        },
+        FieldLine {
+            name: name("c"),
+            value: value("3"),
+            indexing: FieldIndexing::NoInsert,
+        },
+    ]
+    .into_iter()
+    .collect();
+    fields.retain(|l| l.indexing != FieldIndexing::Never);
+    assert_eq!(pairs(&fields), vec![pair("a", "1"), pair("c", "3")]);
 }
 
 #[test]
 fn retain_calls_the_closure_once_per_line_in_order() {
     let mut fields = section(&[("a", "1"), ("b", "2"), ("c", "3")]);
     let mut seen = Vec::new();
-    fields.retain(|n, _| {
-        seen.push(n.as_bytes().to_vec());
+    fields.retain(|l| {
+        seen.push(l.name.as_bytes().to_vec());
         true
     });
     assert_eq!(seen, vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()]);
@@ -226,16 +281,20 @@ fn retain_calls_the_closure_once_per_line_in_order() {
 #[test]
 fn retain_can_drop_everything() {
     let mut fields = section(&[("a", "1")]);
-    fields.retain(|_, _| false);
+    fields.retain(|_| false);
     assert!(fields.is_empty());
 }
 
 #[test]
 fn from_iterator_into_iterator_round_trip() {
     let lines = vec![
-        (name("b"), value("1")),
-        (name("a"), value("2")),
-        (name("b"), value("3")),
+        line("b", "1"),
+        FieldLine {
+            name: name("a"),
+            value: value("2"),
+            indexing: FieldIndexing::NoInsert,
+        },
+        line("b", "3"),
     ];
     let fields: FieldSection = lines.clone().into_iter().collect();
     assert_eq!(fields.into_iter().collect::<Vec<_>>(), lines);
@@ -244,20 +303,50 @@ fn from_iterator_into_iterator_round_trip() {
 #[test]
 fn extend_appends_after_existing_lines() {
     let mut fields = section(&[("a", "1")]);
-    fields.extend(vec![(name("b"), value("2")), (name("a"), value("3"))]);
+    fields.extend(vec![
+        FieldLine {
+            name: name("b"),
+            value: value("2"),
+            indexing: FieldIndexing::Never,
+        },
+        line("a", "3"),
+    ]);
     assert_eq!(
-        pairs(&fields),
-        vec![pair("a", "1"), pair("b", "2"), pair("a", "3")]
+        fields.into_iter().collect::<Vec<_>>(),
+        vec![
+            line("a", "1"),
+            FieldLine {
+                name: name("b"),
+                value: value("2"),
+                indexing: FieldIndexing::Never,
+            },
+            line("a", "3"),
+        ]
     );
 }
 
 #[test]
-fn section_equality_depends_on_order() {
+fn section_equality_depends_on_order_and_indexing() {
     assert_ne!(
         section(&[("a", "1"), ("b", "2")]),
         section(&[("b", "2"), ("a", "1")])
     );
     assert_eq!(section(&[("a", "1")]), section(&[("A", "1")]));
+    let allow: FieldSection = [FieldLine {
+        name: name("a"),
+        value: value("1"),
+        indexing: FieldIndexing::Allow,
+    }]
+    .into_iter()
+    .collect();
+    let no_insert: FieldSection = [FieldLine {
+        name: name("a"),
+        value: value("1"),
+        indexing: FieldIndexing::NoInsert,
+    }]
+    .into_iter()
+    .collect();
+    assert_ne!(allow, no_insert);
 }
 
 #[test]

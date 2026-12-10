@@ -1,5 +1,6 @@
 use super::*;
 use alloc::string::ToString;
+use iku_semantics::field::FieldLine;
 use iku_semantics::head::ResponseHead;
 use iku_semantics::status::StatusCode;
 
@@ -14,7 +15,7 @@ fn value(text: &'static str) -> FieldValue {
 fn section(lines: &[(&'static str, &'static str)]) -> FieldSection {
     let mut fields = FieldSection::new();
     for (n, v) in lines {
-        fields.append(name(n), value(v));
+        fields.append(FieldLine::with_default_indexing(name(n), value(v)));
     }
     fields
 }
@@ -46,10 +47,10 @@ fn true_means_in_use() {
 #[test]
 fn own_field_value_means_in_use() {
     let mut fields = FieldSection::new();
-    fields.append(
+    fields.append(FieldLine::with_default_indexing(
         capsule_protocol_field_name(),
         capsule_protocol_field_value(),
-    );
+    ));
     assert!(uses_capsule_protocol(&fields));
 }
 
@@ -184,7 +185,10 @@ fn error_display() {
 fn response(status: u16, lines: &[&'static str]) -> ResponseHead {
     let mut fields = FieldSection::new();
     for line in lines {
-        fields.append(capsule_protocol_field_name(), value(line));
+        fields.append(FieldLine::with_default_indexing(
+            capsule_protocol_field_name(),
+            value(line),
+        ));
     }
     ResponseHead::new(StatusCode::new(status).unwrap(), fields)
 }

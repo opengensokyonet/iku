@@ -1,5 +1,5 @@
 use super::*;
-use crate::field::{FieldName, FieldValue};
+use crate::field::{FieldLine, FieldName, FieldValue};
 use crate::target::{AsteriskTarget, TargetUri};
 use bytes::Bytes;
 use iku_uri::{Authority, PathAndQuery, Scheme};
@@ -160,10 +160,10 @@ fn request_head_rejects_connect_with_an_asterisk() {
 #[test]
 fn request_head_fields_can_be_changed_and_taken_apart() {
     let mut head = new(Method::GET, uri(), None).unwrap();
-    head.fields_mut().append(
+    head.fields_mut().append(FieldLine::with_default_indexing(
         FieldName::HOST,
         FieldValue::new(Bytes::from_static(b"example.com")).unwrap(),
-    );
+    ));
     assert_eq!(head.fields().len(), 1);
     let (method, target, protocol, fields) = head.into_parts();
     assert_eq!(method, Method::GET);
@@ -175,7 +175,10 @@ fn request_head_fields_can_be_changed_and_taken_apart() {
 #[test]
 fn request_head_keeps_the_given_fields() {
     let mut fields = FieldSection::new();
-    fields.append(FieldName::TE, FieldValue::from_static("trailers").unwrap());
+    fields.append(FieldLine::with_default_indexing(
+        FieldName::TE,
+        FieldValue::from_static("trailers").unwrap(),
+    ));
     let head = RequestHead::new(Method::GET, uri(), None, fields.clone()).unwrap();
     assert_eq!(head.fields(), &fields);
 }
@@ -201,10 +204,10 @@ fn response_head_gives_back_what_it_was_given() {
     let mut head = ResponseHead::new(status, FieldSection::new());
     assert_eq!(head.status(), status);
     assert!(head.fields().is_empty());
-    head.fields_mut().append(
+    head.fields_mut().append(FieldLine::with_default_indexing(
         FieldName::CONTENT_LENGTH,
         FieldValue::from_static("0").unwrap(),
-    );
+    ));
     assert_eq!(head.fields().len(), 1);
     let (status_back, fields) = head.into_parts();
     assert_eq!(status_back, status);

@@ -5,7 +5,7 @@ use alloc::string::ToString;
 use alloc::vec::Vec;
 use bytes::Bytes;
 use core::error::Error;
-use iku_semantics::field::{FieldName, FieldSection};
+use iku_semantics::field::{FieldLine, FieldName, FieldSection};
 
 fn fv(text: &'static str) -> FieldValue {
     FieldValue::from_static(text).unwrap()
@@ -18,7 +18,7 @@ fn name() -> FieldName {
 fn section(lines: &[&'static str]) -> FieldSection {
     let mut fields = FieldSection::new();
     for line in lines {
-        fields.append(name(), fv(line));
+        fields.append(FieldLine::with_default_indexing(name(), fv(line)));
     }
     fields
 }
@@ -136,10 +136,16 @@ fn members_are_given_across_lines_in_order() {
 #[test]
 fn other_fields_are_ignored() {
     let mut fields = FieldSection::new();
-    fields.append(FieldName::from_static("other").unwrap(), fv("!bad"));
-    fields.append(name(), fv("a"));
-    fields.append(FieldName::from_static("other").unwrap(), fv(""));
-    fields.append(name(), fv("b"));
+    fields.append(FieldLine::with_default_indexing(
+        FieldName::from_static("other").unwrap(),
+        fv("!bad"),
+    ));
+    fields.append(FieldLine::with_default_indexing(name(), fv("a")));
+    fields.append(FieldLine::with_default_indexing(
+        FieldName::from_static("other").unwrap(),
+        fv(""),
+    ));
+    fields.append(FieldLine::with_default_indexing(name(), fv("b")));
     assert_eq!(tokens(&fields), ["a", "b"]);
 }
 
@@ -179,10 +185,16 @@ fn members_before_an_empty_line_are_still_given() {
 #[test]
 fn line_numbers_count_only_the_lines_of_the_field() {
     let mut fields = FieldSection::new();
-    fields.append(FieldName::from_static("other").unwrap(), fv("x"));
-    fields.append(name(), fv("a"));
-    fields.append(FieldName::from_static("other").unwrap(), fv("y"));
-    fields.append(name(), fv(""));
+    fields.append(FieldLine::with_default_indexing(
+        FieldName::from_static("other").unwrap(),
+        fv("x"),
+    ));
+    fields.append(FieldLine::with_default_indexing(name(), fv("a")));
+    fields.append(FieldLine::with_default_indexing(
+        FieldName::from_static("other").unwrap(),
+        fv("y"),
+    ));
+    fields.append(FieldLine::with_default_indexing(name(), fv("")));
     let result = members(&fields);
     assert_eq!(
         result.last().unwrap(),

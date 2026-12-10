@@ -1,11 +1,14 @@
 use super::*;
 use alloc::format;
 
-const CONSTANTS: [(FieldName, &str); 9] = [
+const CONSTANTS: [(FieldName, &str); 12] = [
+    (FieldName::AUTHORIZATION, "authorization"),
     (FieldName::CONNECTION, "connection"),
     (FieldName::CONTENT_LENGTH, "content-length"),
+    (FieldName::COOKIE, "cookie"),
     (FieldName::HOST, "host"),
     (FieldName::KEEP_ALIVE, "keep-alive"),
+    (FieldName::PROXY_AUTHORIZATION, "proxy-authorization"),
     (FieldName::PROXY_CONNECTION, "proxy-connection"),
     (FieldName::SET_COOKIE, "set-cookie"),
     (FieldName::TE, "te"),

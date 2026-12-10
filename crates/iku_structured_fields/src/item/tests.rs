@@ -1,6 +1,7 @@
 use super::*;
 use crate::{Decimal, Integer, Key, Token};
 use alloc::string::{String, ToString};
+use iku_semantics::field::FieldLine;
 
 fn fv(text: &'static str) -> FieldValue {
     FieldValue::from_static(text).unwrap()
@@ -155,16 +156,25 @@ fn to_field_value_of_each_type() {
 fn from_fields_without_the_field_is_none() {
     let mut fields = FieldSection::new();
     assert_eq!(Item::from_fields(&fields, &name()), Ok(None));
-    fields.append(FieldName::from_static("other").unwrap(), fv("1"));
+    fields.append(FieldLine::with_default_indexing(
+        FieldName::from_static("other").unwrap(),
+        fv("1"),
+    ));
     assert_eq!(Item::from_fields(&fields, &name()), Ok(None));
 }
 
 #[test]
 fn from_fields_parses_the_single_line() {
     let mut fields = FieldSection::new();
-    fields.append(FieldName::from_static("other").unwrap(), fv("x y"));
-    fields.append(name(), fv("5;a"));
-    fields.append(FieldName::from_static("another").unwrap(), fv("z"));
+    fields.append(FieldLine::with_default_indexing(
+        FieldName::from_static("other").unwrap(),
+        fv("x y"),
+    ));
+    fields.append(FieldLine::with_default_indexing(name(), fv("5;a")));
+    fields.append(FieldLine::with_default_indexing(
+        FieldName::from_static("another").unwrap(),
+        fv("z"),
+    ));
     let item = Item::from_fields(&fields, &name()).unwrap().unwrap();
     assert_eq!(item.bare_item(), &int(5));
     assert_eq!(item.parameters().get("a"), Some(&BareItem::Boolean(true)));
@@ -173,16 +183,16 @@ fn from_fields_parses_the_single_line() {
 #[test]
 fn from_fields_rejects_several_lines() {
     let mut fields = FieldSection::new();
-    fields.append(name(), fv("1"));
-    fields.append(name(), fv("2"));
+    fields.append(FieldLine::with_default_indexing(name(), fv("1")));
+    fields.append(FieldLine::with_default_indexing(name(), fv("2")));
     assert_eq!(
         Item::from_fields(&fields, &name()),
         Err(ItemFieldError::SeveralLines)
     );
     // Several lines fail even when the first is not an item.
     let mut fields = FieldSection::new();
-    fields.append(name(), fv("("));
-    fields.append(name(), fv("2"));
+    fields.append(FieldLine::with_default_indexing(name(), fv("(")));
+    fields.append(FieldLine::with_default_indexing(name(), fv("2")));
     assert_eq!(
         Item::from_fields(&fields, &name()),
         Err(ItemFieldError::SeveralLines)
@@ -192,7 +202,7 @@ fn from_fields_rejects_several_lines() {
 #[test]
 fn from_fields_reports_the_syntax_error() {
     let mut fields = FieldSection::new();
-    fields.append(name(), fv("1 2"));
+    fields.append(FieldLine::with_default_indexing(name(), fv("1 2")));
     assert_eq!(
         Item::from_fields(&fields, &name()),
         Err(ItemFieldError::Syntax {
@@ -200,7 +210,7 @@ fn from_fields_reports_the_syntax_error() {
         })
     );
     let mut fields = FieldSection::new();
-    fields.append(name(), fv(""));
+    fields.append(FieldLine::with_default_indexing(name(), fv("")));
     assert_eq!(
         Item::from_fields(&fields, &name()),
         Err(ItemFieldError::Syntax {

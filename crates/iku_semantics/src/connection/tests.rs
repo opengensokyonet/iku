@@ -1,5 +1,5 @@
 use super::*;
-use crate::field::FieldValue;
+use crate::field::{FieldLine, FieldValue};
 use alloc::vec;
 use bytes::Bytes;
 
@@ -12,11 +12,17 @@ fn value(text: &'static str) -> FieldValue {
 }
 
 fn section(lines: &[(&'static str, &'static str)]) -> FieldSection {
-    lines.iter().map(|&(n, v)| (name(n), value(v))).collect()
+    lines
+        .iter()
+        .map(|&(n, v)| FieldLine::with_default_indexing(name(n), value(v)))
+        .collect()
 }
 
 fn names(fields: &FieldSection) -> Vec<Vec<u8>> {
-    fields.iter().map(|(n, _)| n.as_bytes().to_vec()).collect()
+    fields
+        .iter()
+        .map(|line| line.name.as_bytes().to_vec())
+        .collect()
 }
 
 fn names_of(expected: &[&str]) -> Vec<Vec<u8>> {
@@ -153,10 +159,10 @@ fn options_reports_a_member_with_inner_whitespace() {
 #[test]
 fn options_shares_the_bytes_of_the_field_value() {
     let fields = section(&[("connection", "close")]);
-    let (_, line) = fields.iter().next().unwrap();
+    let line = fields.iter().next().unwrap();
     let got = collect(&fields);
     let option = got[0].as_ref().unwrap();
-    assert_eq!(option.as_bytes().as_ptr(), line.as_bytes().as_ptr());
+    assert_eq!(option.as_bytes().as_ptr(), line.value.as_bytes().as_ptr());
 }
 
 #[test]
@@ -219,7 +225,7 @@ fn remove_connection_specific_keeps_order_of_the_rest() {
     ]);
     remove_connection_specific(&mut fields);
     assert_eq!(names(&fields), names_of(&["z", "a", "z", "m"]));
-    let values: Vec<&[u8]> = fields.iter().map(|(_, v)| v.as_bytes()).collect();
+    let values: Vec<&[u8]> = fields.iter().map(|line| line.value.as_bytes()).collect();
     assert_eq!(values, vec![&b"1"[..], b"2", b"3", b"4"]);
 }
 
@@ -284,19 +290,25 @@ fn remove_connection_specific_with_many_options_and_lines() {
         second.push_str(&alloc::format!(", x-opt-{i}"));
     }
     let mut fields = FieldSection::new();
-    fields.append(
+    fields.append(FieldLine::with_default_indexing(
         FieldName::CONNECTION,
         FieldValue::new(Bytes::from(first)).unwrap(),
-    );
+    ));
     let field = |text: alloc::string::String| FieldName::new(Bytes::from(text)).unwrap();
     for i in 0..6000 {
-        fields.append(field(alloc::format!("x-opt-{i}")), value("1"));
-        fields.append(field(alloc::format!("keep-{i}")), value("2"));
+        fields.append(FieldLine::with_default_indexing(
+            field(alloc::format!("x-opt-{i}")),
+            value("1"),
+        ));
+        fields.append(FieldLine::with_default_indexing(
+            field(alloc::format!("keep-{i}")),
+            value("2"),
+        ));
     }
-    fields.append(
+    fields.append(FieldLine::with_default_indexing(
         FieldName::CONNECTION,
         FieldValue::new(Bytes::from(second)).unwrap(),
-    );
+    ));
     remove_connection_specific(&mut fields);
 
     let mut expected = Vec::new();

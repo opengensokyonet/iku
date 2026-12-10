@@ -1,12 +1,12 @@
 use super::*;
-use crate::field::FieldValue;
+use crate::field::{FieldLine, FieldValue};
 use bytes::Bytes;
 
 fn section(lines: &[&'static str]) -> FieldSection {
     lines
         .iter()
         .map(|value| {
-            (
+            FieldLine::with_default_indexing(
                 FieldName::TE,
                 FieldValue::new(Bytes::from_static(value.as_bytes())).unwrap(),
             )
@@ -22,7 +22,10 @@ fn te_without_lines_has_no_other_member() {
 #[test]
 fn te_ignores_other_fields() {
     let mut fields = FieldSection::new();
-    fields.append(FieldName::HOST, FieldValue::from_static("deflate").unwrap());
+    fields.append(FieldLine::with_default_indexing(
+        FieldName::HOST,
+        FieldValue::from_static("deflate").unwrap(),
+    ));
     assert!(!has_member_other_than_trailers(&fields));
 }
 

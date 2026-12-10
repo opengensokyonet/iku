@@ -19,15 +19,23 @@ use snafu::{ResultExt, Snafu};
 pub struct FieldName(Bytes);
 
 impl FieldName {
+    /// `authorization` (RFC 9110 §11.6.2).
+    pub const AUTHORIZATION: Self = Self::from_checked_static("authorization");
     /// `connection` (RFC 9110 §7.6.1).
     pub const CONNECTION: Self = Self::from_checked_static("connection");
     /// `content-length` (RFC 9110 §8.6).
     pub const CONTENT_LENGTH: Self = Self::from_checked_static("content-length");
+    /// `cookie` ([RFC 6265]).
+    ///
+    /// [RFC 6265]: https://www.rfc-editor.org/rfc/rfc6265.html
+    pub const COOKIE: Self = Self::from_checked_static("cookie");
     /// `host` (RFC 9110 §7.2).
     pub const HOST: Self = Self::from_checked_static("host");
     /// `keep-alive` (RFC 2068 §19.7.1), removed before forwarding (RFC 9110
     /// §7.6.1).
     pub const KEEP_ALIVE: Self = Self::from_checked_static("keep-alive");
+    /// `proxy-authorization` (RFC 9110 §11.7.2).
+    pub const PROXY_AUTHORIZATION: Self = Self::from_checked_static("proxy-authorization");
     /// `proxy-connection` (RFC 9112 Appendix C.2.2), removed before forwarding
     /// (RFC 9110 §7.6.1).
     pub const PROXY_CONNECTION: Self = Self::from_checked_static("proxy-connection");

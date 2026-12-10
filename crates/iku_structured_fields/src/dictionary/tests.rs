@@ -1,6 +1,7 @@
 use super::*;
 use crate::{InnerList, Integer, Token};
 use alloc::string::{String, ToString};
+use iku_semantics::field::FieldLine;
 
 fn fv(text: &'static str) -> FieldValue {
     FieldValue::from_static(text).unwrap()
@@ -29,7 +30,7 @@ fn name() -> FieldName {
 fn section(lines: &[&'static str]) -> FieldSection {
     let mut fields = FieldSection::new();
     for line in lines {
-        fields.append(name(), fv(line));
+        fields.append(FieldLine::with_default_indexing(name(), fv(line)));
     }
     fields
 }
@@ -226,7 +227,10 @@ fn from_fields_without_the_field_is_none() {
         Ok(None)
     );
     let mut fields = FieldSection::new();
-    fields.append(FieldName::from_static("other").unwrap(), fv("a=1"));
+    fields.append(FieldLine::with_default_indexing(
+        FieldName::from_static("other").unwrap(),
+        fv("a=1"),
+    ));
     assert_eq!(Dictionary::from_fields(&fields, &name()), Ok(None));
 }
 
@@ -344,11 +348,14 @@ fn many_members_with_repeated_keys_keep_the_rules() {
     }
     second.push('z');
     let mut fields = FieldSection::new();
-    fields.append(name(), FieldValue::new(Bytes::from(first.clone())).unwrap());
-    fields.append(
+    fields.append(FieldLine::with_default_indexing(
+        name(),
+        FieldValue::new(Bytes::from(first.clone())).unwrap(),
+    ));
+    fields.append(FieldLine::with_default_indexing(
         name(),
         FieldValue::new(Bytes::from(second.clone())).unwrap(),
-    );
+    ));
 
     let dictionary = Dictionary::from_fields(&fields, &name()).unwrap().unwrap();
     assert_eq!(dictionary.len(), 4001);

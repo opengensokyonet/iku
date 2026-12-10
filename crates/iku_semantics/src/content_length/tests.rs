@@ -1,4 +1,5 @@
 use super::*;
+use crate::field::FieldLine;
 use alloc::format;
 use alloc::vec::Vec;
 use bytes::Bytes;
@@ -7,7 +8,7 @@ fn section(lines: &[&'static str]) -> FieldSection {
     lines
         .iter()
         .map(|value| {
-            (
+            FieldLine::with_default_indexing(
                 FieldName::CONTENT_LENGTH,
                 FieldValue::new(Bytes::from_static(value.as_bytes())).unwrap(),
             )
@@ -31,7 +32,10 @@ fn content_length_is_none_without_lines() {
 #[test]
 fn content_length_ignores_other_fields() {
     let mut fields = FieldSection::new();
-    fields.append(FieldName::HOST, FieldValue::from_static("a").unwrap());
+    fields.append(FieldLine::with_default_indexing(
+        FieldName::HOST,
+        FieldValue::from_static("a").unwrap(),
+    ));
     assert_eq!(ContentLength::from_fields(&fields), Ok(None));
 }
 
@@ -215,10 +219,10 @@ fn content_length_to_field_value_has_no_leading_zeros() {
 fn content_length_round_trips_through_a_field_value() {
     for octets in [0, 1, 9, 10, 99, 100, u64::MAX - 1, u64::MAX] {
         let mut fields = FieldSection::new();
-        fields.append(
+        fields.append(FieldLine::with_default_indexing(
             FieldName::CONTENT_LENGTH,
             ContentLength::new(octets).to_field_value(),
-        );
+        ));
         assert_eq!(ContentLength::from_fields(&fields), length(octets));
     }
 }

@@ -1,6 +1,6 @@
 //! Field sections (RFC 9110 §5.2, §5.3).
 
-use super::{FieldName, FieldValue, list};
+use super::{FieldLine, FieldName, FieldValue, list};
 use alloc::vec::Vec;
 use bytes::{BufMut, BytesMut};
 use snafu::Snafu;
@@ -13,7 +13,7 @@ use snafu::Snafu;
 /// Looking a name up goes through the lines in order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FieldSection {
-    lines: Vec<(FieldName, FieldValue)>,
+    lines: Vec<FieldLine>,
 }
 
 impl FieldSection {
@@ -40,26 +40,31 @@ impl FieldSection {
     }
 
     /// Adds a line after the others.
-    pub fn append(&mut self, name: FieldName, value: FieldValue) {
-        self.lines.push((name, value));
+    pub fn append(&mut self, line: FieldLine) {
+        self.lines.push(line);
     }
 
     /// The lines in order.
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&FieldName, &FieldValue)> {
-        self.lines.iter().map(|(name, value)| (name, value))
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = &FieldLine> {
+        self.lines.iter()
+    }
+
+    /// The lines in order, to change.
+    pub fn iter_mut(&mut self) -> impl ExactSizeIterator<Item = &mut FieldLine> {
+        self.lines.iter_mut()
     }
 
     /// Whether a line has `name`.
     pub fn contains(&self, name: &FieldName) -> bool {
-        self.lines.iter().any(|(line, _)| line == name)
+        self.lines.iter().any(|line| line.name == *name)
     }
 
     /// The values of the lines with `name`, in order.
     pub fn get_all<'a>(&'a self, name: &'a FieldName) -> impl Iterator<Item = &'a FieldValue> {
         self.lines
             .iter()
-            .filter(move |(line, _)| line == name)
-            .map(|(_, value)| value)
+            .filter(move |line| line.name == *name)
+            .map(|line| &line.value)
     }
 
     /// The non-empty members of the list-based field `name`, over all its lines
@@ -108,35 +113,53 @@ impl FieldSection {
     /// Removes the lines with `name` and gives how many there were.
     pub fn remove_all(&mut self, name: &FieldName) -> usize {
         let before = self.lines.len();
-        self.lines.retain(|(line, _)| line != name);
+        self.lines.retain(|line| line.name != *name);
         before - self.lines.len()
     }
 
     /// Keeps only the lines for which `keep` is true, in order.
-    pub fn retain(&mut self, mut keep: impl FnMut(&FieldName, &FieldValue) -> bool) {
-        self.lines.retain(|(name, value)| keep(name, value));
+    pub fn retain(&mut self, keep: impl FnMut(&FieldLine) -> bool) {
+        self.lines.retain(keep);
     }
 }
 
 impl IntoIterator for FieldSection {
-    type Item = (FieldName, FieldValue);
-    type IntoIter = alloc::vec::IntoIter<(FieldName, FieldValue)>;
+    type Item = FieldLine;
+    type IntoIter = alloc::vec::IntoIter<FieldLine>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.lines.into_iter()
     }
 }
 
-impl FromIterator<(FieldName, FieldValue)> for FieldSection {
-    fn from_iter<I: IntoIterator<Item = (FieldName, FieldValue)>>(lines: I) -> Self {
+impl<'a> IntoIterator for &'a FieldSection {
+    type Item = &'a FieldLine;
+    type IntoIter = core::slice::Iter<'a, FieldLine>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.lines.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut FieldSection {
+    type Item = &'a mut FieldLine;
+    type IntoIter = core::slice::IterMut<'a, FieldLine>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.lines.iter_mut()
+    }
+}
+
+impl FromIterator<FieldLine> for FieldSection {
+    fn from_iter<I: IntoIterator<Item = FieldLine>>(lines: I) -> Self {
         Self {
             lines: lines.into_iter().collect(),
         }
     }
 }
 
-impl Extend<(FieldName, FieldValue)> for FieldSection {
-    fn extend<I: IntoIterator<Item = (FieldName, FieldValue)>>(&mut self, lines: I) {
+impl Extend<FieldLine> for FieldSection {
+    fn extend<I: IntoIterator<Item = FieldLine>>(&mut self, lines: I) {
         self.lines.extend(lines);
     }
 }

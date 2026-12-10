@@ -49,17 +49,17 @@ pub fn options(
 ) -> impl Iterator<Item = Result<Token, ConnectionOptionError>> + '_ {
     let lines = fields
         .iter()
-        .filter(|(name, _)| **name == FieldName::CONNECTION);
-    lines.enumerate().flat_map(|(line, (_, value))| {
-        let bytes = value.clone().into_bytes();
+        .filter(|line| line.name == FieldName::CONNECTION);
+    lines.enumerate().flat_map(|(line_index, line)| {
+        let bytes = line.value.clone().into_bytes();
         // A member is never empty, so only its characters need checking.
-        members(value.as_bytes())
+        members(line.value.as_bytes())
             .enumerate()
             .map(move |(position, member)| {
                 token::check_characters(member)
                     .map(|()| Token::from_checked(bytes.slice_ref(member)))
                     .context(ConnectionOptionSnafu {
-                        line,
+                        line: line_index,
                         member: position,
                     })
             })
@@ -102,10 +102,10 @@ pub fn remove_connection_specific(fields: &mut FieldSection) {
         .collect();
     options.sort_unstable();
     options.dedup();
-    fields.retain(|name, _| {
-        !is_connection_specific(name)
+    fields.retain(|line| {
+        !is_connection_specific(&line.name)
             && options
-                .binary_search_by(|option| option.as_ref().cmp(name.as_bytes()))
+                .binary_search_by(|option| option.as_ref().cmp(line.name.as_bytes()))
                 .is_err()
     });
 }

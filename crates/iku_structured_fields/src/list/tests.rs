@@ -1,6 +1,7 @@
 use super::*;
 use crate::{BareItem, Dictionary, Integer};
 use alloc::string::ToString;
+use iku_semantics::field::FieldLine;
 
 fn value(text: &'static str) -> FieldValue {
     FieldValue::from_static(text).unwrap()
@@ -61,10 +62,16 @@ fn smoke() {
     assert!(List::from_field_value(&value("1.2345")).is_err());
     let mut fields = FieldSection::new();
     let name = FieldName::from_static("example-list").unwrap();
-    fields.append(name.clone(), value("a, b"));
-    fields.append(name.clone(), value("c"));
+    fields.append(FieldLine::with_default_indexing(
+        name.clone(),
+        value("a, b"),
+    ));
+    fields.append(FieldLine::with_default_indexing(name.clone(), value("c")));
     assert_eq!(List::from_fields(&fields, &name).unwrap().unwrap().len(), 3);
-    fields.append(name.clone(), FieldValue::from_static("").unwrap());
+    fields.append(FieldLine::with_default_indexing(
+        name.clone(),
+        FieldValue::from_static("").unwrap(),
+    ));
     assert!(matches!(
         List::from_fields(&fields, &name),
         Err(FieldLinesError::EmptyLine { line: 2 })
@@ -94,7 +101,7 @@ fn name() -> FieldName {
 fn section(lines: &[&'static str]) -> FieldSection {
     let mut fields = FieldSection::new();
     for line in lines {
-        fields.append(name(), value(line));
+        fields.append(FieldLine::with_default_indexing(name(), value(line)));
     }
     fields
 }
@@ -217,7 +224,10 @@ fn empty_list_has_no_field_value() {
 fn from_fields_without_the_field_is_none() {
     assert_eq!(List::from_fields(&FieldSection::new(), &name()), Ok(None));
     let mut fields = FieldSection::new();
-    fields.append(FieldName::from_static("other").unwrap(), value("a"));
+    fields.append(FieldLine::with_default_indexing(
+        FieldName::from_static("other").unwrap(),
+        value("a"),
+    ));
     assert_eq!(List::from_fields(&fields, &name()), Ok(None));
 }
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::field::FieldLine;
 use alloc::format;
 use iku_uri::Host;
 
@@ -6,7 +7,7 @@ fn section(lines: &[&'static str]) -> FieldSection {
     lines
         .iter()
         .map(|value| {
-            (
+            FieldLine::with_default_indexing(
                 FieldName::HOST,
                 FieldValue::new(Bytes::from_static(value.as_bytes())).unwrap(),
             )
@@ -22,7 +23,10 @@ fn read(lines: &[&'static str]) -> Result<Option<HostField>, HostFieldError> {
 fn host_field_is_none_without_a_line() {
     assert_eq!(HostField::from_fields(&FieldSection::new()), Ok(None));
     let mut fields = FieldSection::new();
-    fields.append(FieldName::TE, FieldValue::from_static("x").unwrap());
+    fields.append(FieldLine::with_default_indexing(
+        FieldName::TE,
+        FieldValue::from_static("x").unwrap(),
+    ));
     assert_eq!(HostField::from_fields(&fields), Ok(None));
 }
 
@@ -77,7 +81,7 @@ fn host_field_round_trips_through_a_field_value() {
     ] {
         let value = FieldValue::new(Bytes::copy_from_slice(text.as_bytes())).unwrap();
         let mut fields = FieldSection::new();
-        fields.append(FieldName::HOST, value);
+        fields.append(FieldLine::with_default_indexing(FieldName::HOST, value));
         let host = HostField::from_fields(&fields).unwrap().unwrap();
         assert_eq!(host.to_field_value().as_bytes(), text.as_bytes());
     }
