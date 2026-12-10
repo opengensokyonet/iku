@@ -104,13 +104,15 @@ pub async fn skip_capsule_value<F: ReadChunk, A: ReceiverAccess<Family = F>>(
                 // the total at most `length`.
                 completed += segment.chunk.remaining() as u64;
             }
-            Ok(None) => return IncompleteSnafu { length, completed }.fail(),
+            Ok(None) => {
+                // Loop invariant: `completed < length`.
+                let progress = SkipProgress::from_checked(length, completed);
+                return IncompleteSnafu { progress }.fail();
+            }
             Err(source) => {
-                return Err(SkipCapsuleValueError::Receiver {
-                    source,
-                    length,
-                    completed,
-                });
+                // Loop invariant: `completed < length`.
+                let progress = SkipProgress::from_checked(length, completed);
+                return Err(SkipCapsuleValueError::Receiver { source, progress });
             }
         }
     }
@@ -120,34 +122,119 @@ pub async fn skip_capsule_value<F: ReadChunk, A: ReceiverAccess<Family = F>>(
 /// The largest number of bytes that [`skip_capsule_value`] asks for at once.
 const SKIP_CHUNK_MAXIMUM: NonZeroUsize = NonZeroUsize::new(16 * 1024).unwrap();
 
-/// The value of a capsule could not be read to the end to drop it (RFC 9297
-/// §3.2).
+/// How far [`skip_capsule_value`] got before it failed: `completed < length`.
 ///
 /// The counts are `u64`, as the length of a capsule is, rather than the
 /// `usize` of `nitori_io::error::IncompleteError`, which does not hold every
 /// length on a 32-bit target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SkipProgress {
+    length: u64,
+    completed: u64,
+}
+
+impl SkipProgress {
+    /// Checks that `completed < length` and builds a progress value.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidSkipProgressError`] if `completed >= length`.
+    pub const fn new(length: u64, completed: u64) -> Result<Self, InvalidSkipProgressError> {
+        if completed < length {
+            Ok(Self { length, completed })
+        } else {
+            Err(InvalidSkipProgressError { length, completed })
+        }
+    }
+
+    fn from_checked(length: u64, completed: u64) -> Self {
+        debug_assert!(completed < length);
+        Self { length, completed }
+    }
+
+    /// The bytes to drop.
+    pub const fn length(self) -> u64 {
+        self.length
+    }
+
+    /// The bytes dropped before the failure, fewer than `length`.
+    pub const fn completed(self) -> u64 {
+        self.completed
+    }
+}
+
+/// A skip progress value had `completed >= length`.
+///
+/// It is constructed only when [`SkipProgress::new`] fails, so `completed` is
+/// never less than `length`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snafu)]
+#[snafu(display("skip progress {completed} is not less than length {length}"))]
+pub struct InvalidSkipProgressError {
+    length: u64,
+    completed: u64,
+}
+
+impl InvalidSkipProgressError {
+    /// The bytes to drop.
+    pub const fn length(self) -> u64 {
+        self.length
+    }
+
+    /// The completed byte count, at least `length`.
+    pub const fn completed(self) -> u64 {
+        self.completed
+    }
+}
+
+/// The value of a capsule could not be read to the end to drop it (RFC 9297
+/// §3.2).
+///
+/// Each variant carries a [`SkipProgress`] with `completed < length`.
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub(crate)))]
 pub enum SkipCapsuleValueError<E> {
     /// The stream ended after `completed` of the `length` bytes: the capsule
     /// is truncated (§3.3).
-    #[snafu(display("the stream ended after {completed} of {length} bytes of a capsule value"))]
+    #[snafu(display(
+        "the stream ended after {} of {} bytes of a capsule value",
+        progress.completed(),
+        progress.length(),
+    ))]
     Incomplete {
-        /// The bytes to drop.
-        length: u64,
-        /// The bytes dropped before the end, fewer than `length`.
-        completed: u64,
+        /// How far skipping got before the stream ended.
+        progress: SkipProgress,
     },
     /// Reading failed after `completed` of the `length` bytes.
-    #[snafu(display("reading failed after {completed} of {length} bytes of a capsule value"))]
+    #[snafu(display(
+        "reading failed after {} of {} bytes of a capsule value",
+        progress.completed(),
+        progress.length(),
+    ))]
     Receiver {
         /// The receiver's error.
         source: E,
-        /// The bytes to drop.
-        length: u64,
-        /// The bytes dropped before the failure.
-        completed: u64,
+        /// How far skipping got before reading failed.
+        progress: SkipProgress,
     },
+}
+
+impl<E> SkipCapsuleValueError<E> {
+    /// How far skipping got before the failure.
+    pub const fn progress(&self) -> SkipProgress {
+        match self {
+            Self::Incomplete { progress } | Self::Receiver { progress, .. } => *progress,
+        }
+    }
+
+    /// The bytes to drop.
+    pub const fn length(&self) -> u64 {
+        self.progress().length()
+    }
+
+    /// The bytes dropped before the failure, fewer than `length`.
+    pub const fn completed(&self) -> u64 {
+        self.progress().completed()
+    }
 }
 
 #[cfg(test)]

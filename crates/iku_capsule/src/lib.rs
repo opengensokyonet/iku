@@ -47,9 +47,9 @@ pub use fields::{
     uses_capsule_protocol,
 };
 pub use read::{
-    ReadCapsuleHeader, ReadCapsuleHeaderError, ReadCapsuleHeaderExt, ReadCapsuleHeaderHostExt,
-    SkipCapsuleValue, SkipCapsuleValueError, SkipCapsuleValueExt, SkipCapsuleValueHostExt,
-    read_capsule_header, skip_capsule_value,
+    InvalidSkipProgressError, ReadCapsuleHeader, ReadCapsuleHeaderError, ReadCapsuleHeaderExt,
+    ReadCapsuleHeaderHostExt, SkipCapsuleValue, SkipCapsuleValueError, SkipCapsuleValueExt,
+    SkipCapsuleValueHostExt, SkipProgress, read_capsule_header, skip_capsule_value,
 };
 pub use write::{
     WriteCapsuleHeader, WriteCapsuleHeaderError, WriteCapsuleHeaderExt, WriteCapsuleHeaderHostExt,

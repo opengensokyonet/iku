@@ -368,16 +368,39 @@ fn skip_from_bytes_host() {
 }
 
 #[test]
+fn skip_progress_accepts_completed_less_than_length() {
+    for (length, completed) in [(1, 0), (10, 3), (u64::MAX, u64::MAX - 1)] {
+        let progress = SkipProgress::new(length, completed).unwrap();
+        assert_eq!(progress.length(), length);
+        assert_eq!(progress.completed(), completed);
+    }
+}
+
+#[test]
+fn skip_progress_rejects_completed_at_or_above_length() {
+    for (length, completed) in [(0, 0), (5, 5), (5, 6), (0, 1)] {
+        let error = SkipProgress::new(length, completed).unwrap_err();
+        assert_eq!(error.length(), length);
+        assert_eq!(error.completed(), completed);
+        assert_eq!(
+            error.to_string(),
+            alloc::format!("skip progress {completed} is not less than length {length}")
+        );
+    }
+}
+
+#[test]
 fn skip_truncated_is_incomplete() {
     let mut input: &[u8] = b"ab";
     let error = input.sync_skip_capsule_value_unpin(5).unwrap_err();
     assert!(matches!(
         error,
-        SkipCapsuleValueError::Incomplete {
-            length: 5,
-            completed: 2
-        }
+        SkipCapsuleValueError::Incomplete { progress }
+            if progress == SkipProgress::new(5, 2).unwrap()
     ));
+    assert_eq!(error.progress(), SkipProgress::new(5, 2).unwrap());
+    assert_eq!(error.length(), 5);
+    assert_eq!(error.completed(), 2);
     assert_eq!(
         error.to_string(),
         "the stream ended after 2 of 5 bytes of a capsule value"
@@ -391,11 +414,11 @@ fn skip_empty_stream_is_incomplete_at_zero() {
     let error = input.sync_skip_capsule_value_unpin(1).unwrap_err();
     assert!(matches!(
         error,
-        SkipCapsuleValueError::Incomplete {
-            length: 1,
-            completed: 0
-        }
+        SkipCapsuleValueError::Incomplete { progress }
+            if progress == SkipProgress::new(1, 0).unwrap()
     ));
+    assert_eq!(error.length(), 1);
+    assert_eq!(error.completed(), 0);
 }
 
 #[test]
@@ -406,10 +429,14 @@ fn skip_length_beyond_u32_is_incomplete_with_the_count() {
         assert!(
             matches!(
                 error,
-                SkipCapsuleValueError::Incomplete { length: l, completed: 5 } if l == length
+                SkipCapsuleValueError::Incomplete { progress }
+                    if progress == SkipProgress::new(length, 5).unwrap()
             ),
             "{length}: {error:?}"
         );
+        assert_eq!(error.progress(), SkipProgress::new(length, 5).unwrap());
+        assert_eq!(error.length(), length);
+        assert_eq!(error.completed(), 5);
     }
 }
 
@@ -520,12 +547,8 @@ mod failing {
         let chunk_capacity = NonZeroUsize::new(2).unwrap();
         let mut input = Chunked::new(Std::new(FailAfter { bytes: b"abc" }), chunk_capacity);
         let error = input.sync_skip_capsule_value_unpin(10).unwrap_err();
-        let SkipCapsuleValueError::Receiver {
-            length, completed, ..
-        } = error
-        else {
-            panic!("not a receiver error: {error:?}");
-        };
-        assert_eq!((length, completed), (10, 3));
+        assert_eq!(error.progress(), SkipProgress::new(10, 3).unwrap());
+        assert_eq!((error.length(), error.completed()), (10, 3));
+        assert!(matches!(error, SkipCapsuleValueError::Receiver { .. }));
     }
 }
