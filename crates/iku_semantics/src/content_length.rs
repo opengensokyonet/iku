@@ -1,6 +1,8 @@
 //! The `Content-Length` field (RFC 9110 §8.6).
 
-use crate::field::{Field, FieldDefinition, FieldName, FieldSection, FieldValue, ReadField, list};
+use crate::field::{
+    Field, FieldDefinition, FieldName, FieldSection, FieldValue, ParseField, ReadField, list,
+};
 use bytes::{Buf, Bytes, BytesMut};
 use core::fmt::Write;
 use nitori_bytes::AsBuf;
@@ -16,6 +18,42 @@ impl FieldDefinition for ContentLengthKey {
 
     type Value<D: AsBuf> = ContentLength;
     type Error = ContentLengthError;
+}
+
+impl<D: AsBuf> ParseField<D> for ContentLengthKey {
+    fn parse_field(
+        values: impl Iterator<Item = FieldValue<D>>,
+    ) -> Result<Option<ContentLength>, ContentLengthError> {
+        let mut values = values.peekable();
+        if values.peek().is_none() {
+            return Ok(None);
+        }
+        let mut length = None;
+        let mut position = 0;
+        for value in values {
+            list::try_for_each_member_buf([&value], |member| {
+                let number = parse_decimal(member, position)?;
+                match length {
+                    None => length = Some(number),
+                    Some(first) if first != number => {
+                        return DifferentValuesSnafu {
+                            member: position,
+                            first,
+                            second: number,
+                        }
+                        .fail();
+                    }
+                    Some(_) => {}
+                }
+                position += 1;
+                Ok(())
+            })?;
+        }
+        match length {
+            Some(octets) => Ok(Some(ContentLength(octets))),
+            None => EmptySnafu.fail(),
+        }
+    }
 }
 
 impl<L: Field> ReadField<ContentLengthKey> for FieldSection<L> {
@@ -67,33 +105,7 @@ impl ContentLength {
         fields: &FieldSection<L>,
     ) -> Result<Option<Self>, ContentLengthError> {
         let name = ContentLengthKey::name();
-        let mut values = fields.get_all(&name).peekable();
-        if values.peek().is_none() {
-            return Ok(None);
-        }
-        let mut length = None;
-        let mut position = 0;
-        list::try_for_each_member_buf(values, |member| {
-            let number = parse_decimal(member, position)?;
-            match length {
-                None => length = Some(number),
-                Some(first) if first != number => {
-                    return DifferentValuesSnafu {
-                        member: position,
-                        first,
-                        second: number,
-                    }
-                    .fail();
-                }
-                Some(_) => {}
-            }
-            position += 1;
-            Ok(())
-        })?;
-        match length {
-            Some(octets) => Ok(Some(Self(octets))),
-            None => EmptySnafu.fail(),
-        }
+        ContentLengthKey::parse_field(fields.get_all(&name).map(FieldValue::from))
     }
 
     /// The length in octets.

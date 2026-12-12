@@ -1,6 +1,6 @@
 //! Typed access to ordinary fields.
 
-use super::FieldName;
+use super::{FieldName, FieldValue};
 use core::borrow::Borrow;
 use nitori_bytes::AsBuf;
 
@@ -17,6 +17,37 @@ pub trait FieldDefinition {
 
     /// Why the field's lines do not yield a valid value.
     type Error;
+}
+
+/// Parses the values of one ordinary field, in section order.
+///
+/// The caller selects all occurrences of this field. Each value can outlive
+/// the step that yielded it. A parser can move its storage into the result
+/// or consume the bytes directly. Storage may also borrow from the input.
+/// A field that needs to concatenate its values can require
+/// [`nitori_bytes::Join`] on its own implementation.
+///
+/// ```
+/// use iku_semantics::field::{FieldValue, ParseField};
+/// use iku_semantics::host::{HostField, HostKey};
+///
+/// let input = String::from("Example.org:443");
+/// let value = FieldValue::new(input.as_bytes())?;
+/// let host: HostField<&[u8]> = HostKey::parse_field(core::iter::once(value))?.unwrap();
+/// assert_eq!(host.authority().unwrap().host_bytes(), b"Example.org");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub trait ParseField<D: AsBuf>: FieldDefinition {
+    /// Returns `Ok(None)` for no occurrences. An empty value counts as an
+    /// occurrence and is interpreted according to the field's own rules.
+    ///
+    /// # Errors
+    ///
+    /// Returns the field's error if the values violate its syntax or rules
+    /// for multiple occurrences.
+    fn parse_field(
+        values: impl Iterator<Item = FieldValue<D>>,
+    ) -> Result<Option<Self::Value<D>>, Self::Error>;
 }
 
 /// Reads the meaning of one field from a section or a whole head.

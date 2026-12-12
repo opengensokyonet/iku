@@ -1,8 +1,8 @@
 //! The `Host` field (RFC 9110 §7.2).
 
 use crate::field::{
-    Field, FieldDefinition, FieldName, FieldSection, FieldValue, IndexedFieldLine, ReadField,
-    WithIndexing,
+    Field, FieldDefinition, FieldName, FieldSection, FieldValue, IndexedFieldLine, ParseField,
+    ReadField, WithIndexing,
 };
 use bytes::{Buf, Bytes};
 use core::{
@@ -23,6 +23,26 @@ impl FieldDefinition for HostKey {
 
     type Value<D: AsBuf> = HostField<D>;
     type Error = HostFieldError;
+}
+
+fn single_host<T>(mut lines: impl Iterator<Item = T>) -> Result<Option<T>, HostFieldError> {
+    let Some(first) = lines.next() else {
+        return Ok(None);
+    };
+    if lines.next().is_some() {
+        return RepeatedSnafu.fail();
+    }
+    Ok(Some(first))
+}
+
+impl<D: AsBuf> ParseField<D> for HostKey {
+    fn parse_field(
+        values: impl Iterator<Item = FieldValue<D>>,
+    ) -> Result<Option<HostField<D>>, HostFieldError> {
+        single_host(values)?
+            .map(|value| HostField::from_data(value.into_bytes()))
+            .transpose()
+    }
 }
 
 impl<L: Field> ReadField<HostKey> for FieldSection<L> {
@@ -119,13 +139,10 @@ impl HostField {
         finish: impl FnOnce(Self, &L) -> T,
     ) -> Result<Option<T>, HostFieldError> {
         let name = HostKey::name();
-        let mut lines = fields.iter().filter(|line| line.name() == &name);
-        let Some(line) = lines.next() else {
+        let lines = fields.iter().filter(|line| line.name() == &name);
+        let Some(line) = single_host(lines)? else {
             return Ok(None);
         };
-        if lines.next().is_some() {
-            return RepeatedSnafu.fail();
-        }
         let mut buf = line.value().as_buf();
         let value = Self::from_data(buf.copy_to_bytes(buf.remaining()))?;
         Ok(Some(finish(value, line)))
