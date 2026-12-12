@@ -45,6 +45,7 @@
 extern crate alloc;
 
 mod chars;
+mod codec;
 
 pub mod connection;
 pub mod content_length;

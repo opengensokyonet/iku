@@ -4,11 +4,10 @@ use super::{ConnectWithoutPortSnafu, RequestControlError};
 use crate::field::{FieldIndexing, WithIndexing};
 use crate::head::{IndexedRequestControl, IntoOwnedIndexing, IntoPlain, RequestControl};
 use crate::method::Method;
+use bytes::Bytes;
 use core::borrow::Borrow;
 use iku_uri::Authority;
 use nitori_hetero::sum::Alternative;
-
-static CONNECT: Method = Method::CONNECT;
 
 /// A CONNECT request for an authority with a port.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -17,10 +16,11 @@ pub struct Connect {
 }
 
 impl RequestControl for Connect {
+    type MethodData = Bytes;
     type Target<'a> = &'a Authority;
 
-    fn method(&self) -> &Method {
-        &CONNECT
+    fn method(&self) -> &Method<Self::MethodData> {
+        Method::connect()
     }
 
     fn target(&self) -> Self::Target<'_> {
@@ -36,10 +36,11 @@ pub struct IndexedConnect {
 }
 
 impl RequestControl for IndexedConnect {
+    type MethodData = Bytes;
     type Target<'a> = &'a WithIndexing<Authority>;
 
-    fn method(&self) -> &Method {
-        &CONNECT
+    fn method(&self) -> &Method<Self::MethodData> {
+        Method::connect()
     }
 
     fn target(&self) -> Self::Target<'_> {

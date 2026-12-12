@@ -1,31 +1,34 @@
 //! Authorities (RFC 3986 §3.2) as HTTP uses them.
 
 use crate::chars::{
-    InvalidPercentEncodingError, check_pct_encoded_at, is_pct_encoded_at, is_sub_delim,
-    is_unreserved,
+    InvalidPercentEncodingError, check_percent_digits, display_octets, hash_octets, is_sub_delim,
+    is_unreserved, octets_eq,
 };
 use crate::scheme::Scheme;
-use alloc::vec::Vec;
-use bytes::{BufMut, Bytes, BytesMut};
-use core::fmt::{self, Write};
+use bytes::{Buf, Bytes, buf::IntoIter};
+use core::fmt;
+use core::hash::Hash;
 use core::net::{Ipv4Addr, Ipv6Addr};
 use core::str::FromStr;
+use nitori_bytes::AsBuf;
 use snafu::Snafu;
 
 /// An authority: a host and an optional port (RFC 3986 §3.2), as the target
 /// URI of an `http` or `https` request, the target of CONNECT and the `Host`
 /// field carry it.
 ///
-/// It holds no userinfo: a sender must not generate it in an `http` or
-/// `https` URI and a recipient should treat it as an error (RFC 9110 §4.2.4).
-/// The host is never empty (§4.2.1). Hosts are case-insensitive (RFC 3986
-/// §3.2.2), so construction lowercases them; an empty port is the same as no
-/// port (§3.2.3), and two authorities are equal when their hosts and port
-/// numbers are.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub struct Authority {
-    /// The host in lowercase; an IP literal keeps its brackets.
-    host: Bytes,
+/// It holds no userinfo (RFC 9110 §4.2.4) and the host is never empty
+/// (§4.2.1). The original spelling is retained. Hosts compare ASCII
+/// case-insensitively (RFC 3986 §3.2.2), and ports compare by number.
+/// An empty port is the same as no port (§3.2.3).
+///
+/// [`AsBuf::as_buf`] borrows the original sequence. [`Authority::to_bytes`]
+/// writes the lowercase host followed by the port in decimal when present.
+#[derive(Clone)]
+pub struct Authority<D: AsBuf = Bytes> {
+    data: D,
+    /// Length of the host, including brackets for IP literals.
+    host_len: usize,
     kind: HostKind,
     port: Option<u16>,
 }
@@ -41,82 +44,126 @@ enum HostKind {
 /// The host of an [`Authority`] (RFC 3986 §3.2.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Host<'a> {
-    /// A registered name, such as a DNS name, in lowercase, possibly
-    /// percent-encoded.
+    /// A registered name as written, possibly percent-encoded.
     RegName(&'a [u8]),
     /// An IPv4 address.
     Ipv4(Ipv4Addr),
     /// An IPv6 address, written in brackets.
     Ipv6(Ipv6Addr),
-    /// An `IPvFuture` literal, without its brackets, in lowercase.
+    /// An `IPvFuture` literal as written, without its brackets.
     IpFuture(&'a [u8]),
 }
 
 impl Authority {
-    /// Reads an authority, `host [ ":" port ]`.
-    ///
-    /// The host is an IP literal in brackets (an IPv6 address or an
-    /// `IPvFuture`), an IPv4 address, or a registered name; text that matches
-    /// the IPv4 grammar is an IPv4 address, other text a registered name
-    /// (RFC 3986 §3.2.2).
+    /// Reads and copies an authority from a byte slice.
     ///
     /// # Errors
     ///
-    /// [`AuthorityError`] for the rule that `bytes` breaks.
+    /// As [`Authority::from_data`].
     pub fn new(bytes: &[u8]) -> Result<Self, AuthorityError> {
-        if let Some(index) = bytes.iter().position(|&b| b == b'@') {
-            return Err(AuthorityError::Userinfo {
-                source: UserinfoNotAllowedError { index },
-            });
+        let Authority {
+            data,
+            host_len,
+            kind,
+            port,
+        } = Authority::from_data(bytes)?;
+        Ok(Self {
+            data: Bytes::copy_from_slice(data),
+            host_len,
+            kind,
+            port,
+        })
+    }
+}
+
+impl<D: AsBuf> Authority<D> {
+    /// Reads an authority, `host [ ":" port ]`, and retains its storage and
+    /// spelling.
+    ///
+    /// The host is an IP literal in brackets (an IPv6 address or an
+    /// `IPvFuture`), an IPv4 address, or a registered name. Text that matches
+    /// the IPv4 grammar is an IPv4 address (RFC 3986 §3.2.2).
+    ///
+    /// # Errors
+    ///
+    /// [`AuthorityError`] for the rule that the bytes in `data` break.
+    pub fn from_data(data: D) -> Result<Self, AuthorityError> {
+        let input = data.as_buf();
+        let len = input.remaining();
+        let literal = input.chunk().first() == Some(&b'[');
+        let delimiter = if literal { b']' } else { b':' };
+        let mut boundary = None;
+        for (index, byte) in IntoIter::new(input).enumerate() {
+            if byte == b'@' {
+                return Err(AuthorityError::Userinfo {
+                    source: UserinfoNotAllowedError { index },
+                });
+            }
+            if byte == delimiter {
+                boundary.get_or_insert(index);
+            }
         }
-        let (host, kind, port) = if bytes.first() == Some(&b'[') {
-            let close = bytes
-                .iter()
-                .position(|&b| b == b']')
-                .ok_or(AuthorityError::UnclosedIpLiteral)?;
-            let inner = &bytes[1..close];
-            let kind = ip_literal(inner, close)?;
-            let port = match &bytes[close + 1..] {
-                [] => &[][..],
-                [b':', port @ ..] => port,
-                _ => {
-                    return Err(AuthorityError::AfterIpLiteral {
-                        source: TextAfterIpLiteralError { index: close + 1 },
-                    });
-                }
-            };
-            (&bytes[..=close], kind, port_at(port, close + 2)?)
+
+        let (host_len, kind) = if literal {
+            let close = boundary.ok_or(AuthorityError::UnclosedIpLiteral)?;
+            let mut input = data.as_buf();
+            input.advance(1);
+            (close + 1, ip_literal(input.take(close - 1), close)?)
         } else {
-            let (host, port, port_start) = match bytes.iter().position(|&b| b == b':') {
-                Some(colon) => (&bytes[..colon], &bytes[colon + 1..], colon + 1),
-                None => (bytes, &[][..], bytes.len()),
-            };
-            if host.is_empty() {
+            let host_len = boundary.unwrap_or(len);
+            if host_len == 0 {
                 return EmptyHostSnafu.fail();
             }
-            (host, reg_name_or_ipv4(host)?, port_at(port, port_start)?)
+            (host_len, reg_name_or_ipv4(&data, host_len)?)
+        };
+
+        let port = {
+            let mut tail = data.as_buf();
+            tail.advance(host_len);
+            let mut tail = IntoIter::new(tail);
+            match tail.next() {
+                None => None,
+                Some(b':') => port_at(tail, host_len + 1)?,
+                Some(_) => {
+                    return Err(AuthorityError::AfterIpLiteral {
+                        source: TextAfterIpLiteralError { index: host_len },
+                    });
+                }
+            }
         };
         Ok(Self {
-            host: Bytes::from(host.to_ascii_lowercase()),
+            data,
+            host_len,
             kind,
             port,
         })
     }
 
-    /// The host.
-    pub fn host(&self) -> Host<'_> {
+    /// The host, with borrowed text as written, if the cursor can yield a slice.
+    pub fn host<'a>(&'a self) -> Host<'a>
+    where
+        D::Buf<'a>: Into<&'a [u8]>,
+    {
         match self.kind {
-            HostKind::RegName => Host::RegName(&self.host),
+            HostKind::RegName => Host::RegName(self.host_bytes()),
             HostKind::Ipv4(address) => Host::Ipv4(address),
             HostKind::Ipv6(address) => Host::Ipv6(address),
-            HostKind::IpFuture => Host::IpFuture(&self.host[1..self.host.len() - 1]),
+            HostKind::IpFuture => Host::IpFuture(&self.host_bytes()[1..self.host_len - 1]),
         }
     }
 
-    /// The bytes of the host as written in the authority, in lowercase; an
-    /// IP literal with its brackets.
-    pub fn host_bytes(&self) -> &[u8] {
-        &self.host
+    /// The bytes of the host as written, with the brackets of any IP literal,
+    /// if the cursor can yield a slice.
+    pub fn host_bytes<'a>(&'a self) -> &'a [u8]
+    where
+        D::Buf<'a>: Into<&'a [u8]>,
+    {
+        let input: &[u8] = self.as_buf().into();
+        &input[..self.host_len]
+    }
+
+    pub(crate) fn host_buf(&self) -> impl Buf + '_ {
+        self.as_buf().take(self.host_len)
     }
 
     /// Whether `self` and `other` are the same authority in a URI of
@@ -126,16 +173,19 @@ impl Authority {
     ///
     /// No port, and the default port of the scheme, are the same
     /// ([`Scheme::default_port`]). In a registered name, a percent-encoded
-    /// unreserved character is the same as the character (§6.2.2.2); case
-    /// is already ignored, since hosts are held in lowercase. IP addresses
-    /// are compared as addresses, so `[::1]` and `[0:0::1]` are the same,
-    /// which goes beyond the syntax-based normalization of §6.2.2. Hosts of
-    /// different kinds are different: a registered name that decodes to the
-    /// text of an IPv4 address, such as `127.0.0.%31`, is not that address.
+    /// unreserved character is the same as the character (§6.2.2.2). IP
+    /// addresses are compared as addresses, so `[::1]` and `[0:0::1]` are the
+    /// same, which goes beyond the syntax-based normalization of §6.2.2.
+    /// Hosts of different kinds are different: a registered name that
+    /// decodes to the text of an IPv4 address, such as `127.0.0.%31`, is
+    /// distinct from that address.
     ///
-    /// `==` compares the hosts and the port numbers as they are, without a
-    /// scheme.
-    pub fn eq_normalized(&self, other: &Self, scheme: &Scheme) -> bool {
+    /// `==` compares only the host spelling ignoring case and the port number.
+    pub fn eq_normalized<E: AsBuf, S: AsBuf>(
+        &self,
+        other: &Authority<E>,
+        scheme: &Scheme<S>,
+    ) -> bool {
         let default_port = scheme.default_port();
         if self.port.or(default_port) != other.port.or(default_port) {
             return false;
@@ -144,7 +194,7 @@ impl Authority {
             (HostKind::Ipv4(a), HostKind::Ipv4(b)) => a == b,
             (HostKind::Ipv6(a), HostKind::Ipv6(b)) => a == b,
             (HostKind::RegName, HostKind::RegName) | (HostKind::IpFuture, HostKind::IpFuture) => {
-                decode_unreserved(&self.host) == decode_unreserved(&other.host)
+                normalized_host(self.host_buf()).eq(normalized_host(other.host_buf()))
             }
             _ => false,
         }
@@ -155,71 +205,109 @@ impl Authority {
         self.port
     }
 
-    /// The authority written out: the host, then `:` and the port in decimal
-    /// if it has one.
+    /// The authority written out: the host in lowercase, then `:` and the
+    /// port in decimal if it has one.
     pub fn to_bytes(&self) -> Bytes {
-        match self.port {
-            None => self.host.clone(),
-            Some(port) => {
-                let mut bytes = BytesMut::with_capacity(self.host.len() + 6);
-                bytes.put_slice(&self.host);
-                bytes.put_u8(b':');
-                // Invariant: writing to a `BytesMut` grows it and never
-                // fails.
-                write!(bytes, "{port}").expect("a BytesMut takes any text");
-                bytes.freeze()
-            }
+        let mut host = self.host_buf();
+        if self.port.is_none()
+            && host.chunk().len() == self.host_len
+            && !host.chunk().iter().any(u8::is_ascii_uppercase)
+        {
+            return host.copy_to_bytes(self.host_len);
         }
+        let mut storage = [0; 6];
+        let mut encoded = crate::codec::encoded_authority(self, &mut storage);
+        encoded.copy_to_bytes(encoded.remaining())
+    }
+}
+
+impl<D: AsBuf> AsBuf for Authority<D> {
+    type Buf<'a>
+        = D::Buf<'a>
+    where
+        Self: 'a;
+
+    fn as_buf(&self) -> Self::Buf<'_> {
+        self.data.as_buf()
+    }
+}
+
+impl<D: AsBuf, E: AsBuf> PartialEq<Authority<E>> for Authority<D> {
+    fn eq(&self, other: &Authority<E>) -> bool {
+        self.port == other.port
+            && self.kind == other.kind
+            && octets_eq::<true>(self.host_buf(), other.host_buf())
+    }
+}
+
+impl<D: AsBuf> Eq for Authority<D> {}
+
+impl<D: AsBuf> Hash for Authority<D> {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        hash_octets::<true>(self.host_buf(), state);
+        self.kind.hash(state);
+        self.port.hash(state);
     }
 }
 
 /// The kind of an IP literal's content, `close` being the index of `]`.
-fn ip_literal(inner: &[u8], close: usize) -> Result<HostKind, AuthorityError> {
-    if let [b'v' | b'V', rest @ ..] = inner {
-        // IPvFuture = "v" 1*HEXDIG "." 1*( unreserved / sub-delims / ":" )
-        let dot = rest.iter().position(|&b| b == b'.');
-        let valid = dot.is_some_and(|dot| {
-            let (version, address) = (&rest[..dot], &rest[dot + 1..]);
-            !version.is_empty()
-                && version.iter().all(u8::is_ascii_hexdigit)
-                && !address.is_empty()
-                && address
-                    .iter()
-                    .all(|&b| is_unreserved(b) || is_sub_delim(b) || b == b':')
+fn ip_literal(mut inner: impl Buf, close: usize) -> Result<HostKind, AuthorityError> {
+    if matches!(inner.chunk().first(), Some(b'v' | b'V')) {
+        inner.advance(1);
+        if is_ip_future(IntoIter::new(inner)) {
+            return Ok(HostKind::IpFuture);
+        }
+        return Err(AuthorityError::InvalidIpFuture {
+            source: InvalidIpFutureError { close },
         });
-        return if valid {
-            Ok(HostKind::IpFuture)
-        } else {
-            Err(AuthorityError::InvalidIpFuture {
-                source: InvalidIpFutureError { close },
-            })
-        };
     }
-    core::str::from_utf8(inner)
+
+    // At most 45 bytes with six four-digit groups and a dotted IPv4 tail.
+    let mut scratch = [0; 45];
+    let len = inner.remaining();
+    let text = scratch.get_mut(..len).ok_or(AuthorityError::InvalidIpv6)?;
+    inner.copy_to_slice(text);
+    core::str::from_utf8(text)
         .ok()
         .and_then(|text| Ipv6Addr::from_str(text).ok())
         .map(HostKind::Ipv6)
         .ok_or(AuthorityError::InvalidIpv6)
 }
 
-fn reg_name_or_ipv4(host: &[u8]) -> Result<HostKind, AuthorityError> {
-    if host.iter().all(|&b| b.is_ascii_digit() || b == b'.')
-        && let Some(address) = core::str::from_utf8(host)
-            .ok()
-            .and_then(|t| Ipv4Addr::from_str(t).ok())
-    {
-        return Ok(HostKind::Ipv4(address));
+fn is_ip_future(mut bytes: impl Iterator<Item = u8>) -> bool {
+    fn address_byte(byte: u8) -> bool {
+        is_unreserved(byte) || is_sub_delim(byte) || byte == b':'
     }
-    let mut index = 0;
-    while index < host.len() {
-        let byte = host[index];
+
+    // The leading `v` was consumed. A nonempty hex version precedes the dot.
+    bytes.next().is_some_and(|byte| byte.is_ascii_hexdigit())
+        && bytes.find(|byte| !byte.is_ascii_hexdigit()) == Some(b'.')
+        && bytes.next().is_some_and(address_byte)
+        && bytes.all(address_byte)
+}
+
+fn reg_name_or_ipv4(data: &impl AsBuf, host_len: usize) -> Result<HostKind, AuthorityError> {
+    let mut host = data.as_buf().take(host_len);
+    if (7..=15).contains(&host_len) && host.chunk()[0].is_ascii_digit() {
+        // An IPv4 address needs at most 15 bytes.
+        let mut scratch = [0; 15];
+        let text = &mut scratch[..host_len];
+        host.copy_to_slice(text);
+        if let Some(address) = core::str::from_utf8(text)
+            .ok()
+            .and_then(|text| Ipv4Addr::from_str(text).ok())
+        {
+            return Ok(HostKind::Ipv4(address));
+        }
+        host = data.as_buf().take(host_len);
+    }
+
+    let mut bytes = IntoIter::new(host).enumerate();
+    while let Some((index, byte)) = bytes.next() {
         if byte == b'%' {
-            check_pct_encoded_at(host, index)
+            check_percent_digits(&mut bytes.by_ref().map(|(_, byte)| byte), index)
                 .map_err(|source| AuthorityError::InvalidPercentEncoding { source })?;
-            index += 3;
-        } else if is_unreserved(byte) || is_sub_delim(byte) {
-            index += 1;
-        } else {
+        } else if !(is_unreserved(byte) || is_sub_delim(byte)) {
             return Err(AuthorityError::InvalidRegNameCharacter {
                 source: InvalidRegNameCharacterError { index, byte },
             });
@@ -229,34 +317,35 @@ fn reg_name_or_ipv4(host: &[u8]) -> Result<HostKind, AuthorityError> {
 }
 
 /// The port number of `digits`, which starts at `start` in the authority.
-fn port_at(digits: &[u8], start: usize) -> Result<Option<u16>, AuthorityError> {
-    if let Some(offset) = digits.iter().position(|b| !b.is_ascii_digit()) {
-        return Err(AuthorityError::InvalidPortCharacter {
-            source: InvalidPortCharacterError {
-                index: start + offset,
-                byte: digits[offset],
-            },
-        });
-    }
-    if digits.is_empty() {
+fn port_at(
+    digits: impl ExactSizeIterator<Item = u8>,
+    start: usize,
+) -> Result<Option<u16>, AuthorityError> {
+    if digits.len() == 0 {
         return Ok(None);
     }
-    let mut port: u32 = 0;
-    for &digit in digits {
-        port = port * 10 + u32::from(digit - b'0');
-        if port > u32::from(u16::MAX) {
-            return Err(AuthorityError::PortOutOfRange {
-                source: PortOutOfRangeError { index: start },
+    let mut port = Some(0_u16);
+    for (offset, digit) in digits.enumerate() {
+        if !digit.is_ascii_digit() {
+            return Err(AuthorityError::InvalidPortCharacter {
+                source: InvalidPortCharacterError {
+                    index: start + offset,
+                    byte: digit,
+                },
             });
         }
+        // Invalid characters take precedence over overflow, including if
+        // an invalid character follows the digit where overflow occurred.
+        port = port.and_then(|value| value.checked_mul(10)?.checked_add(u16::from(digit - b'0')));
     }
-    // The loop stops above u16::MAX.
-    Ok(u16::try_from(port).ok())
+    port.map(Some).ok_or(AuthorityError::PortOutOfRange {
+        source: PortOutOfRangeError { index: start },
+    })
 }
 
-impl fmt::Display for Authority {
+impl<D: AsBuf> fmt::Display for Authority<D> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.host.escape_ascii())?;
+        display_octets::<true>(self.host_buf(), f)?;
         if let Some(port) = self.port {
             write!(f, ":{port}")?;
         }
@@ -264,41 +353,41 @@ impl fmt::Display for Authority {
     }
 }
 
-impl fmt::Debug for Authority {
+impl<D: AsBuf> fmt::Debug for Authority<D> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Authority({self})")
     }
 }
 
-/// `host`, which is checked and in lowercase, with each percent-encoded
-/// unreserved character decoded (RFC 3986 §6.2.2.2) and in lowercase.
-fn decode_unreserved(host: &[u8]) -> Vec<u8> {
-    let mut decoded = Vec::with_capacity(host.len());
-    let mut index = 0;
-    while index < host.len() {
-        if host[index] == b'%' && is_pct_encoded_at(host, index) {
-            // invariant: `is_pct_encoded_at` checked two hexadecimal digits.
-            let byte = (hex_value(host[index + 1]) << 4) | hex_value(host[index + 2]);
-            if is_unreserved(byte) {
-                decoded.push(byte.to_ascii_lowercase());
+/// Lowercase the host and decode percent-encoded unreserved characters.
+fn normalized_host(host: impl Buf) -> impl Iterator<Item = u8> {
+    let mut bytes = IntoIter::new(host);
+    core::iter::from_fn(move || {
+        let byte = bytes.next()?.to_ascii_lowercase();
+        let mut output = [byte, 0, 0];
+        let mut len = 1;
+        if byte == b'%' {
+            // Construction checked both hex digits of each percent encoding.
+            let high = bytes.next()?.to_ascii_lowercase();
+            let low = bytes.next()?.to_ascii_lowercase();
+            let decoded = (hex_value(high) << 4) | hex_value(low);
+            if is_unreserved(decoded) {
+                output[0] = decoded.to_ascii_lowercase();
             } else {
-                decoded.extend_from_slice(&host[index..index + 3]);
+                output = [byte, high, low];
+                len = 3;
             }
-            index += 3;
-        } else {
-            decoded.push(host[index]);
-            index += 1;
         }
-    }
-    decoded
+        Some(output.into_iter().take(len))
+    })
+    .flatten()
 }
 
-/// The value of a hexadecimal digit.
+/// The value of a hexadecimal digit in lowercase.
 const fn hex_value(digit: u8) -> u8 {
     match digit {
         b'0'..=b'9' => digit - b'0',
-        b'a'..=b'f' => digit - b'a' + 10,
-        _ => digit - b'A' + 10,
+        _ => digit - b'a' + 10,
     }
 }
 

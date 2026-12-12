@@ -5,6 +5,7 @@ use crate::field::{FieldIndexing, WithIndexing};
 use crate::head::{IndexedRequestControl, IntoOwnedIndexing, IntoPlain, RequestControl};
 use crate::method::Method;
 use crate::target::{IndexedTargetUri, IndexedTargetUriRef, TargetUri, TargetUriRef};
+use bytes::Bytes;
 use core::borrow::Borrow;
 use nitori_hetero::sum::Alternative;
 
@@ -16,9 +17,10 @@ pub struct Standard {
 }
 
 impl RequestControl for Standard {
+    type MethodData = Bytes;
     type Target<'a> = TargetUriRef<'a>;
 
-    fn method(&self) -> &Method {
+    fn method(&self) -> &Method<Self::MethodData> {
         &self.method
     }
 
@@ -35,9 +37,10 @@ pub struct IndexedStandard {
 }
 
 impl RequestControl for IndexedStandard {
+    type MethodData = Bytes;
     type Target<'a> = IndexedTargetUriRef<'a>;
 
-    fn method(&self) -> &Method {
+    fn method(&self) -> &Method<Self::MethodData> {
         &self.method.value
     }
 

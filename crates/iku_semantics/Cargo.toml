@@ -11,4 +11,7 @@ nitori_bytes.workspace = true
 nitori_hetero.workspace = true
 iku_uri.workspace = true
 bytes.workspace = true
+nitori_call.workspace = true
+nitori_codec.workspace = true
+nitori_io.workspace = true
 snafu.workspace = true

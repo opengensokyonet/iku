@@ -2,6 +2,10 @@
 
 use crate::field::{Field, FieldName, FieldSection, FieldValue};
 use bytes::{Buf, Bytes};
+use core::{
+    fmt,
+    hash::{Hash, Hasher},
+};
 use iku_uri::{Authority, AuthorityError};
 use nitori_bytes::AsBuf;
 use snafu::{ResultExt, Snafu};
@@ -16,12 +20,42 @@ use snafu::{ResultExt, Snafu};
 ///
 /// [RFC 9112 §3.2]: https://www.rfc-editor.org/rfc/rfc9112.html#section-3.2
 /// [RFC 9112 §3.3]: https://www.rfc-editor.org/rfc/rfc9112.html#section-3.3
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum HostField {
+#[derive(Clone)]
+pub enum HostField<D: AsBuf = Bytes> {
     /// The field value is empty.
     Empty,
     /// The field value is an authority, `uri-host [ ":" port ]`.
-    Authority(Authority),
+    Authority(Authority<D>),
+}
+
+impl<D: AsBuf> fmt::Debug for HostField<D> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Empty => f.write_str("Empty"),
+            Self::Authority(value) => f.debug_tuple("Authority").field(value).finish(),
+        }
+    }
+}
+
+impl<D: AsBuf> PartialEq for HostField<D> {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Empty, Self::Empty) => true,
+            (Self::Authority(a), Self::Authority(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl<D: AsBuf> Eq for HostField<D> {}
+
+impl<D: AsBuf> Hash for HostField<D> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        core::mem::discriminant(self).hash(state);
+        if let Self::Authority(value) = self {
+            value.hash(state);
+        }
+    }
 }
 
 impl HostField {
@@ -40,23 +74,30 @@ impl HostField {
         if values.next().is_some() {
             return RepeatedSnafu.fail();
         }
-        if value.is_empty() {
-            return Ok(Some(Self::Empty));
-        }
-        // The URI parser takes a slice. Only coalesce a segmented Host value.
         let mut buf = value.as_buf();
-        let authority = if buf.chunk().len() == buf.remaining() {
-            Authority::new(buf.chunk())
+        Self::from_data(buf.copy_to_bytes(buf.remaining())).map(Some)
+    }
+}
+
+impl<D: AsBuf> HostField<D> {
+    /// Validates a single Host value without changing its storage or spelling.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HostFieldError::InvalidAuthority`] for a nonempty value
+    /// that is not a valid authority.
+    pub fn from_data(data: D) -> Result<Self, HostFieldError> {
+        if data.as_buf().has_remaining() {
+            Authority::from_data(data)
+                .map(Self::Authority)
+                .context(InvalidAuthoritySnafu)
         } else {
-            Authority::new(&buf.copy_to_bytes(buf.remaining()))
-        };
-        authority
-            .map(|authority| Some(Self::Authority(authority)))
-            .context(InvalidAuthoritySnafu)
+            Ok(Self::Empty)
+        }
     }
 
     /// The authority; `None` when the value is empty.
-    pub fn authority(&self) -> Option<&Authority> {
+    pub fn authority(&self) -> Option<&Authority<D>> {
         match self {
             Self::Empty => None,
             Self::Authority(authority) => Some(authority),

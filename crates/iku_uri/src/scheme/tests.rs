@@ -1,4 +1,5 @@
 use super::*;
+use crate::chars::tests::{Segmented, hash_trace};
 use alloc::format;
 
 fn new(text: &str) -> Result<Scheme, SchemeError> {
@@ -33,10 +34,12 @@ fn scheme_accepts_letters_digits_plus_minus_dot() {
 }
 
 #[test]
-fn scheme_lowercases() {
+fn scheme_retains_its_spelling_and_compares_without_case() {
     assert_eq!(new("HTTP").unwrap(), Scheme::HTTP);
     assert_eq!(new("HtTpS").unwrap(), Scheme::HTTPS);
-    assert_eq!(new("A+B").unwrap().as_bytes(), b"a+b");
+    let scheme = new("A+B").unwrap();
+    assert_eq!(scheme.as_bytes(), b"A+B");
+    assert_eq!(format!("{scheme}"), "a+b");
 }
 
 #[test]
@@ -103,4 +106,37 @@ fn scheme_errors_display() {
         format!("{source}"),
         "byte 0x31 at 0 cannot be in a scheme there"
     );
+}
+
+#[test]
+fn scheme_accepts_each_split_and_hashes_its_lowercase_spelling() {
+    let input = b"HtTpS";
+    for split in 0..=input.len() {
+        let scheme = Scheme::new(Segmented::split_at(input, split)).unwrap();
+        assert_eq!(scheme, Scheme::HTTPS);
+        assert_eq!(hash_trace(&scheme), hash_trace(&Scheme::HTTPS));
+        assert_eq!(scheme.default_port(), Some(443));
+        assert!(scheme.is_http_or_https());
+        assert_eq!(format!("{scheme}"), "https");
+
+        let data = scheme.into_bytes();
+        assert!(IntoIter::new(data.as_buf()).eq(input.iter().copied()));
+    }
+}
+
+#[test]
+fn scheme_borrows_uppercase_input_with_no_copy() {
+    let input: &[u8] = b"HTTP";
+    let scheme = Scheme::new(input).unwrap();
+    assert_eq!(scheme.as_bytes().as_ptr(), input.as_ptr());
+    assert_eq!(scheme.into_bytes(), input);
+}
+
+#[test]
+fn scheme_errors_report_the_same_position_at_each_split() {
+    let input = b"HtTp_S";
+    for split in 0..=input.len() {
+        let error = Scheme::new(Segmented::split_at(input, split)).unwrap_err();
+        assert_eq!(invalid(error), (4, b'_'));
+    }
 }

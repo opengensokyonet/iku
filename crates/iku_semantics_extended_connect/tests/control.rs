@@ -105,12 +105,13 @@ mod conversion {
     }
 
     impl<T: RequestControl> RequestControl for Marked<T> {
+        type MethodData = T::MethodData;
         type Target<'a>
             = T::Target<'a>
         where
             Self: 'a;
 
-        fn method(&self) -> &Method {
+        fn method(&self) -> &Method<Self::MethodData> {
             self.data.method()
         }
 

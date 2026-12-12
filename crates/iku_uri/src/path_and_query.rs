@@ -1,10 +1,12 @@
 //! Absolute paths with an optional query (RFC 3986 §3.3, §3.4).
 
 use crate::chars::{
-    InvalidPercentEncodingError, check_pct_encoded_at, is_sub_delim, is_unreserved,
+    InvalidPercentEncodingError, check_percent_digits, display_octets, hash_octets, is_sub_delim,
+    is_unreserved, octets_eq,
 };
-use bytes::Bytes;
-use core::fmt;
+use bytes::{Bytes, buf::IntoIter};
+use core::{fmt, hash::Hash};
+use nitori_bytes::AsBuf;
 use snafu::{ResultExt, Snafu};
 
 /// An absolute path and an optional query: `absolute-path [ "?" query ]`
@@ -15,9 +17,9 @@ use snafu::{ResultExt, Snafu};
 /// for it ([RFC 9114 §4.3.1]). It holds no fragment.
 ///
 /// [RFC 9114 §4.3.1]: https://www.rfc-editor.org/rfc/rfc9114.html#section-4.3.1
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub struct PathAndQuery {
-    bytes: Bytes,
+#[derive(Clone)]
+pub struct PathAndQuery<D: AsBuf = Bytes> {
+    bytes: D,
     /// Where the `?` is, if there is a query.
     question: Option<usize>,
 }
@@ -29,6 +31,17 @@ impl PathAndQuery {
         question: None,
     };
 
+    /// As [`PathAndQuery::new`], without copying `text`.
+    ///
+    /// # Errors
+    ///
+    /// As [`PathAndQuery::new`].
+    pub fn from_static(text: &'static str) -> Result<Self, PathAndQueryError> {
+        Self::new(Bytes::from_static(text.as_bytes()))
+    }
+}
+
+impl<D: AsBuf> PathAndQuery<D> {
     /// Checks that `bytes` is an absolute path with an optional query.
     ///
     /// A path holds `pchar` and `/`; a query also holds `?`. A `pchar` is an
@@ -39,20 +52,17 @@ impl PathAndQuery {
     /// [`PathAndQueryError`] if `bytes` does not start with `/`, holds a byte
     /// that neither a path nor a query can hold (including `#`), or holds a
     /// `%` that two hexadecimal digits do not follow.
-    pub fn new(bytes: Bytes) -> Result<Self, PathAndQueryError> {
-        if bytes.first() != Some(&b'/') {
+    pub fn new(bytes: D) -> Result<Self, PathAndQueryError> {
+        let mut input = IntoIter::new(bytes.as_buf()).enumerate();
+        if input.next() != Some((0, b'/')) {
             return NotAbsoluteSnafu.fail();
         }
         let mut question = None;
-        let mut index = 0;
-        while index < bytes.len() {
-            let byte = bytes[index];
+        while let Some((index, byte)) = input.next() {
             if byte == b'%' {
-                check_pct_encoded_at(&bytes, index).context(InvalidPercentEncodingSnafu)?;
-                index += 3;
-                continue;
-            }
-            if byte == b'?' {
+                check_percent_digits(&mut input.by_ref().map(|(_, byte)| byte), index)
+                    .context(InvalidPercentEncodingSnafu)?;
+            } else if byte == b'?' {
                 question.get_or_insert(index);
             } else if !(is_unreserved(byte)
                 || is_sub_delim(byte)
@@ -62,51 +72,76 @@ impl PathAndQuery {
                     source: InvalidPathCharacterError { index, byte },
                 });
             }
-            index += 1;
         }
+        drop(input);
         Ok(Self { bytes, question })
     }
 
-    /// As [`PathAndQuery::new`], without copying `text`.
-    ///
-    /// # Errors
-    ///
-    /// As [`PathAndQuery::new`].
-    pub fn from_static(text: &'static str) -> Result<Self, PathAndQueryError> {
-        Self::new(Bytes::from_static(text.as_bytes()))
+    /// Borrows the path and query as written if the cursor can yield a slice.
+    /// For segmented storage, use [`AsBuf::as_buf`].
+    pub fn as_bytes<'a>(&'a self) -> &'a [u8]
+    where
+        D::Buf<'a>: Into<&'a [u8]>,
+    {
+        self.as_buf().into()
     }
 
-    /// The path and the query as written.
-    pub fn as_bytes(&self) -> &[u8] {
-        &self.bytes
-    }
-
-    /// The path and the query as [`Bytes`], without copying.
-    pub fn into_bytes(self) -> Bytes {
+    /// Recovers the original storage without copying.
+    pub fn into_bytes(self) -> D {
         self.bytes
     }
 
-    /// The path, without the query.
-    pub fn path(&self) -> &[u8] {
-        &self.bytes[..self.question.unwrap_or(self.bytes.len())]
+    /// The path without the query, if the cursor can yield a slice.
+    pub fn path<'a>(&'a self) -> &'a [u8]
+    where
+        D::Buf<'a>: Into<&'a [u8]>,
+    {
+        let bytes = self.as_bytes();
+        &bytes[..self.question.unwrap_or(bytes.len())]
     }
 
-    /// The query, without the `?`, if there is one.
-    pub fn query(&self) -> Option<&[u8]> {
-        self.question.map(|question| &self.bytes[question + 1..])
+    /// The query without the `?`, if present and the cursor can yield a slice.
+    pub fn query<'a>(&'a self) -> Option<&'a [u8]>
+    where
+        D::Buf<'a>: Into<&'a [u8]>,
+    {
+        self.question
+            .map(|question| &self.as_bytes()[question + 1..])
     }
 }
 
-impl fmt::Display for PathAndQuery {
+impl<D: AsBuf> AsBuf for PathAndQuery<D> {
+    type Buf<'a>
+        = D::Buf<'a>
+    where
+        Self: 'a;
+
+    fn as_buf(&self) -> Self::Buf<'_> {
+        self.bytes.as_buf()
+    }
+}
+
+impl<D: AsBuf, E: AsBuf> PartialEq<PathAndQuery<E>> for PathAndQuery<D> {
+    fn eq(&self, other: &PathAndQuery<E>) -> bool {
+        octets_eq::<false>(self.as_buf(), other.as_buf())
+    }
+}
+
+impl<D: AsBuf> Eq for PathAndQuery<D> {}
+
+impl<D: AsBuf> Hash for PathAndQuery<D> {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        hash_octets::<false>(self.as_buf(), state);
+    }
+}
+
+impl<D: AsBuf> fmt::Display for PathAndQuery<D> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // The bytes are ASCII.
-        self.bytes
-            .iter()
-            .try_for_each(|&byte| fmt::Write::write_char(f, char::from(byte)))
+        display_octets::<false>(self.as_buf(), f)
     }
 }
 
-impl fmt::Debug for PathAndQuery {
+impl<D: AsBuf> fmt::Debug for PathAndQuery<D> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "PathAndQuery({self})")
     }

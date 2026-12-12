@@ -24,6 +24,7 @@ use crate::field::{Field, FieldSection};
 use crate::method::Method;
 use crate::status::StatusCode;
 use core::fmt;
+use nitori_bytes::AsBuf;
 
 /// The control data and field line types selected for a pair of HTTP heads.
 pub trait HeadTypes {
@@ -43,13 +44,16 @@ pub trait IndexedHeadTypes: HeadTypes {
 
 /// The method and target of a request, including extension-defined forms.
 pub trait RequestControl {
+    /// The byte storage used by the request method.
+    type MethodData: AsBuf;
+
     /// A borrowed view of the target, selected by the active request form.
     type Target<'a>
     where
         Self: 'a;
 
     /// The request method.
-    fn method(&self) -> &Method;
+    fn method(&self) -> &Method<Self::MethodData>;
 
     /// The request target.
     fn target(&self) -> Self::Target<'_>;
@@ -73,7 +77,7 @@ pub struct ResponseHead<T: HeadTypes> {
 
 impl<T: HeadTypes> RequestHead<T> {
     /// The method of the active request form.
-    pub fn method(&self) -> &Method {
+    pub fn method(&self) -> &Method<<T::RequestControl as RequestControl>::MethodData> {
         self.control.method()
     }
 

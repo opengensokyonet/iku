@@ -8,6 +8,8 @@ The repository is at an early stage. The APIs are experimental and are not stabl
 
 Each package has its own documentation in its `src/lib.rs`; `cargo doc --workspace --no-deps --open` builds it.
 
+- `crates/iku_pseudo_headers`: the typed pseudo-header fields shared by HTTP/2 and HTTP/3, with one slot for each field in the selection.
+- `crates/iku_pseudo_headers_extended_connect`: the `:protocol` pseudo-header field of extended CONNECT (RFC 8441, RFC 9220).
 - `crates/iku_semantics`: the value types of HTTP semantics (RFC 9110) for the head of a message, checked when they are constructed: tokens, field names, field values and field sections, methods, status codes, request targets, the protocol of an extended CONNECT (RFC 8441, RFC 9220), request and response heads, and the `Content-Length`, `Host`, `TE` and `Connection` fields.
 - `crates/iku_semantics_extended_connect`: the extended CONNECT request form (RFC 8441, RFC 9220) for HTTP/2 and HTTP/3.
 - `crates/iku_uri`: the parts of a target URI that HTTP uses (RFC 3986), checked when they are constructed: the scheme, the authority, and the path with the query.
@@ -23,6 +25,14 @@ No package uses the standard library; all need `alloc`.
 Import the constructor trait for the form you need, such as `StandardRequests` for `standard`. The `HttpRequests::new` constructor accepts a method and a request target when all the ordinary HTTP forms are available. Constructing indexed control data from plain values allows indexing by default. To supply policies explicitly, use the corresponding indexed trait, such as `IndexedStandardRequests` for `standard_with_indexing_policy`.
 
 On indexed control data, `indexing_ref()` borrows the policies, `indexing_mut()` lets you change them individually, and `indexing()` copies them. Both borrowed views support `IntoOwnedIndexing::into_owned`. Keep the indexed head when forwarding with compression. Converting an entire head with `try_into_plain()` drops the policies and joins repeated Cookie lines.
+
+## Pseudo-header values
+
+Select a flat list of pseudo-header markers for `PseudoHeaderCollector`. The base part declares the HTTP fields. The extended CONNECT part contributes only `:protocol`. Each occupied slot holds a checked value and its indexing policy. The collector checks the name, direction, repetition and syntax of each field. The request form determines which combinations of fields are allowed.
+
+The default storage is `Uniform<Bytes>`. Implement `StorageFor<F>` to choose the storage of each marker `F` separately. A field decoder takes one complete value from a direct in-memory receiver, replacing it with its default value even on a syntax error. The caller supplies the field boundary. Storage can include borrowed slices and segmented buffers implementing `AsBuf`.
+
+Raw access preserves the input spelling. When encoded, schemes and hosts are lowercase and ports use decimal digits without leading zeros. Method, path, query and protocol spelling are preserved. Comparisons and hashing ignore ASCII case in the scheme, host and protocol name. The protocol version is case-sensitive. Use `Authority::eq_normalized` to account for default ports, IP addresses and percent-encoded unreserved characters.
 
 ## Development
 
@@ -42,7 +52,7 @@ cargo test --locked --workspace --all-targets
 cargo test --locked --workspace --all-targets --all-features
 cargo test --locked --workspace --doc
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps
-for package in iku_semantics iku_semantics_extended_connect iku_structured_fields iku_capsule; do cargo build --locked -p "$package" --target x86_64-unknown-none; done
+for package in iku_semantics iku_semantics_extended_connect iku_pseudo_headers iku_pseudo_headers_extended_connect iku_structured_fields iku_capsule; do cargo build --locked -p "$package" --target x86_64-unknown-none; done
 ```
 
 The last command checks that the packages, and with them `iku_uri`, build without the standard library.

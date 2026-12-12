@@ -1,28 +1,57 @@
 //! Tokens (RFC 9110 §5.6.2).
 
 use crate::chars::is_tchar;
+use crate::field::octets::compare;
 use bytes::{Buf, Bytes};
-use core::fmt;
+use core::{
+    cmp::Ordering,
+    fmt,
+    hash::{Hash, Hasher},
+};
+use nitori_bytes::AsBuf;
 use snafu::{ResultExt, Snafu};
 
 /// A token: one or more `tchar` (RFC 9110 §5.6.2).
 ///
 /// Methods, field names and connection options are tokens. A token is ASCII.
-#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Token(Bytes);
+#[derive(Clone)]
+pub struct Token<D: AsBuf = Bytes>(D);
 
-impl Token {
-    /// Checks that `bytes` is a token.
+impl<D: AsBuf> Token<D> {
+    /// Checks that the remaining bytes in `data` form a token and keeps its storage.
     ///
     /// # Errors
     ///
-    /// [`TokenError`] if `bytes` is empty or holds a byte that is not a
+    /// [`TokenError`] if the sequence is empty or holds a byte that is not a
     /// `tchar`.
-    pub fn new(bytes: Bytes) -> Result<Self, TokenError> {
-        check(&bytes)?;
-        Ok(Self(bytes))
+    pub fn new(data: D) -> Result<Self, TokenError> {
+        check_buf(data.as_buf())?;
+        Ok(Self(data))
     }
 
+    /// Borrows the token when the cursor can yield a slice.
+    /// For segmented storage, use [`AsBuf::as_buf`].
+    pub fn as_bytes<'a>(&'a self) -> &'a [u8]
+    where
+        D::Buf<'a>: Into<&'a [u8]>,
+    {
+        self.as_buf().into()
+    }
+
+    /// Recovers the original storage without copying it.
+    pub fn into_bytes(self) -> D {
+        self.0
+    }
+
+    /// Whether `self` and `other` are the same token ignoring ASCII case, as
+    /// for connection options (RFC 9110 §7.6.1) and transfer codings
+    /// (§10.1.4).
+    pub fn eq_ignore_ascii_case(&self, other: &[u8]) -> bool {
+        eq_ignore_ascii_case_buf(self.as_buf(), other)
+    }
+}
+
+impl Token {
     /// Checks that `text` is a token, without copying it.
     ///
     /// # Errors
@@ -42,22 +71,44 @@ impl Token {
         debug_assert!(check(&bytes).is_ok());
         Self(bytes)
     }
+}
 
-    /// The bytes of the token.
-    pub fn as_bytes(&self) -> &[u8] {
-        &self.0
+impl<D: AsBuf> AsBuf for Token<D> {
+    type Buf<'a>
+        = D::Buf<'a>
+    where
+        Self: 'a;
+
+    fn as_buf(&self) -> Self::Buf<'_> {
+        self.0.as_buf()
     }
+}
 
-    /// The token as [`Bytes`], without copying.
-    pub fn into_bytes(self) -> Bytes {
-        self.0
+impl<D: AsBuf, E: AsBuf> PartialEq<Token<E>> for Token<D> {
+    fn eq(&self, other: &Token<E>) -> bool {
+        let a = self.as_buf();
+        let b = other.as_buf();
+        a.remaining() == b.remaining() && compare(a, b).is_eq()
     }
+}
 
-    /// Whether `self` and `other` are the same token ignoring ASCII case, as
-    /// for connection options (RFC 9110 §7.6.1) and transfer codings
-    /// (§10.1.4).
-    pub fn eq_ignore_ascii_case(&self, other: &[u8]) -> bool {
-        self.0.eq_ignore_ascii_case(other)
+impl<D: AsBuf> Eq for Token<D> {}
+
+impl<D: AsBuf, E: AsBuf> PartialOrd<Token<E>> for Token<D> {
+    fn partial_cmp(&self, other: &Token<E>) -> Option<Ordering> {
+        Some(compare(self.as_buf(), other.as_buf()))
+    }
+}
+
+impl<D: AsBuf> Ord for Token<D> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        compare(self.as_buf(), other.as_buf())
+    }
+}
+
+impl<D: AsBuf> Hash for Token<D> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        hash_buf(self.as_buf(), false, state);
     }
 }
 
@@ -96,16 +147,57 @@ pub(crate) fn check_characters(bytes: &[u8]) -> Result<(), InvalidTokenCharacter
     }
 }
 
-impl fmt::Display for Token {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // A token is ASCII, so every byte is a character.
-        self.0
-            .iter()
-            .try_for_each(|&byte| fmt::Write::write_char(f, char::from(byte)))
+pub(super) fn eq_ignore_ascii_case_buf(mut a: impl Buf, mut b: impl Buf) -> bool {
+    if a.remaining() != b.remaining() {
+        return false;
+    }
+    while a.has_remaining() {
+        let n = a.chunk().len().min(b.chunk().len());
+        if !a.chunk()[..n].eq_ignore_ascii_case(&b.chunk()[..n]) {
+            return false;
+        }
+        a.advance(n);
+        b.advance(n);
+    }
+    true
+}
+
+pub(super) fn hash_buf(mut buf: impl Buf, ignore_ascii_case: bool, state: &mut impl Hasher) {
+    // Hasher writes must have the same boundaries for every segmentation.
+    state.write_usize(buf.remaining());
+    let mut scratch = [0; 64];
+    while buf.has_remaining() {
+        let n = buf.remaining().min(scratch.len());
+        if !ignore_ascii_case && buf.chunk().len() >= n {
+            state.write(&buf.chunk()[..n]);
+            buf.advance(n);
+        } else {
+            let chunk = &mut scratch[..n];
+            buf.copy_to_slice(chunk);
+            if ignore_ascii_case {
+                chunk.make_ascii_lowercase();
+            }
+            state.write(chunk);
+        }
     }
 }
 
-impl fmt::Debug for Token {
+pub(super) fn display_ascii(mut buf: impl Buf, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    while buf.has_remaining() {
+        let chunk = buf.chunk();
+        f.write_str(core::str::from_utf8(chunk).map_err(|_| fmt::Error)?)?;
+        buf.advance(chunk.len());
+    }
+    Ok(())
+}
+
+impl<D: AsBuf> fmt::Display for Token<D> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        display_ascii(self.as_buf(), f)
+    }
+}
+
+impl<D: AsBuf> fmt::Debug for Token<D> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Token({self})")
     }
@@ -150,4 +242,4 @@ impl InvalidTokenCharacterError {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -1,5 +1,7 @@
 //! Character classes of RFC 3986, as predicates on bytes.
 
+use bytes::{Buf, buf::IntoIter};
+use core::{fmt, hash::Hasher};
 use snafu::Snafu;
 
 /// `unreserved` (RFC 3986 §2.3).
@@ -12,15 +14,6 @@ pub(crate) const fn is_sub_delim(byte: u8) -> bool {
     matches!(
         byte,
         b'!' | b'$' | b'&' | b'\'' | b'(' | b')' | b'*' | b'+' | b',' | b';' | b'='
-    )
-}
-
-/// Whether `bytes[index]` starts a `pct-encoded` (RFC 3986 §2.1): `%`
-/// followed by two hexadecimal digits.
-pub(crate) fn is_pct_encoded_at(bytes: &[u8], index: usize) -> bool {
-    matches!(
-        bytes.get(index..index + 3),
-        Some([b'%', high, low]) if high.is_ascii_hexdigit() && low.is_ascii_hexdigit()
     )
 }
 
@@ -43,28 +36,122 @@ impl InvalidPercentEncodingError {
     }
 }
 
-/// Checks that `bytes[index]`, a `%`, starts a `pct-encoded`.
-pub(crate) fn check_pct_encoded_at(
-    bytes: &[u8],
+/// Consumes the two hex digits following the percent sign at `index`.
+pub(crate) fn check_percent_digits(
+    bytes: &mut impl Iterator<Item = u8>,
     index: usize,
 ) -> Result<(), InvalidPercentEncodingError> {
-    if is_pct_encoded_at(bytes, index) {
-        Ok(())
-    } else {
-        Err(InvalidPercentEncodingError { index })
+    match (bytes.next(), bytes.next()) {
+        (Some(high), Some(low)) if high.is_ascii_hexdigit() && low.is_ascii_hexdigit() => Ok(()),
+        _ => Err(InvalidPercentEncodingError { index }),
     }
 }
 
+pub(crate) fn octets_eq<const LOWERCASE: bool>(left: impl Buf, right: impl Buf) -> bool {
+    left.remaining() == right.remaining()
+        && IntoIter::new(left).zip(IntoIter::new(right)).all(|(a, b)| {
+            if LOWERCASE {
+                a.eq_ignore_ascii_case(&b)
+            } else {
+                a == b
+            }
+        })
+}
+
+pub(crate) fn hash_octets<const LOWERCASE: bool>(mut bytes: impl Buf, state: &mut impl Hasher) {
+    // A hasher can distinguish differently sized writes of the same bytes.
+    state.write_usize(bytes.remaining());
+    let mut scratch = [0; 64];
+    while bytes.has_remaining() {
+        let len = bytes.remaining().min(scratch.len());
+        if !LOWERCASE && bytes.chunk().len() >= len {
+            state.write(&bytes.chunk()[..len]);
+            bytes.advance(len);
+        } else {
+            let chunk = &mut scratch[..len];
+            bytes.copy_to_slice(chunk);
+            if LOWERCASE {
+                chunk.make_ascii_lowercase();
+            }
+            state.write(chunk);
+        }
+    }
+}
+
+pub(crate) fn display_octets<const LOWERCASE: bool>(
+    bytes: impl Buf,
+    writer: &mut impl fmt::Write,
+) -> fmt::Result {
+    IntoIter::new(bytes).try_for_each(|byte| {
+        let byte = if LOWERCASE {
+            byte.to_ascii_lowercase()
+        } else {
+            byte
+        };
+        writer.write_char(char::from(byte))
+    })
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use alloc::vec::Vec;
+    use bytes::buf::Chain;
+    use core::hash::Hash;
+    use nitori_bytes::AsBuf;
+
+    pub(crate) struct Segmented<'a>(&'a [u8], &'a [u8]);
+
+    impl<'a> Segmented<'a> {
+        pub(crate) fn split_at(bytes: &'a [u8], index: usize) -> Self {
+            let (left, right) = bytes.split_at(index);
+            Self(left, right)
+        }
+    }
+
+    impl AsBuf for Segmented<'_> {
+        type Buf<'a>
+            = Chain<&'a [u8], &'a [u8]>
+        where
+            Self: 'a;
+
+        fn as_buf(&self) -> Self::Buf<'_> {
+            self.0.chain(self.1)
+        }
+    }
+
+    #[derive(Default)]
+    struct HashTrace(Vec<Vec<u8>>);
+
+    impl Hasher for HashTrace {
+        fn finish(&self) -> u64 {
+            0
+        }
+
+        fn write(&mut self, bytes: &[u8]) {
+            self.0.push(bytes.to_vec());
+        }
+    }
+
+    pub(crate) fn hash_trace(value: &impl Hash) -> Vec<Vec<u8>> {
+        let mut state = HashTrace::default();
+        value.hash(&mut state);
+        state.0
+    }
 
     #[test]
-    fn pct_encoded_needs_two_hex_digits() {
-        assert!(is_pct_encoded_at(b"a%2Fb", 1));
-        assert!(!is_pct_encoded_at(b"a%2", 1));
-        assert!(!is_pct_encoded_at(b"a%G0", 1));
-        assert_eq!(check_pct_encoded_at(b"a%2Fb", 1), Ok(()));
-        assert_eq!(check_pct_encoded_at(b"a%2", 1).unwrap_err().index(), 1);
+    fn percent_encoding_needs_two_hex_digits() {
+        assert_eq!(
+            check_percent_digits(&mut IntoIter::new(&b"2Fb"[..]), 1),
+            Ok(())
+        );
+        for digits in [b"2".as_slice(), b"G0", b"2g"] {
+            assert_eq!(
+                check_percent_digits(&mut IntoIter::new(digits), 1)
+                    .unwrap_err()
+                    .index(),
+                1,
+            );
+        }
     }
 }

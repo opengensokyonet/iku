@@ -1,9 +1,12 @@
 use super::*;
-use crate::field::{FieldLineWithoutIndexing, FieldName, FieldValue, PlainFieldLine};
+use crate::field::{
+    FieldIndexing, FieldLineWithoutIndexing, FieldName, FieldValue, PlainFieldLine,
+};
 use crate::target::{AsteriskTarget, HttpTargetRef, RequestTarget, TargetUri, TargetUriRef};
 use bytes::Bytes;
+use core::{marker::PhantomData, ptr};
 use iku_uri::{Authority, PathAndQuery, Scheme};
-use nitori_hetero::sum::{Sum, Sum4};
+use nitori_hetero::sum::{Sum, Sum1, Sum2, Sum4, Sum7};
 
 mod indexing;
 
@@ -230,8 +233,9 @@ fn each_request_form_has_a_checked_constructor() {
 
 struct Other(TargetUri);
 impl RequestControl for Other {
+    type MethodData = Bytes;
     type Target<'a> = TargetUriRef<'a>;
-    fn method(&self) -> &Method {
+    fn method(&self) -> &Method<Self::MethodData> {
         static GET: Method = Method::GET;
         &GET
     }
@@ -257,4 +261,142 @@ fn constructing_http_requests_in_a_sum_preserves_the_target_view() {
         panic!()
     };
     assert_eq!(view, TargetUriRef::from(&uri));
+}
+
+struct BorrowedMethod<'a> {
+    policy: FieldIndexing,
+    method: Method<&'a [u8]>,
+    target: TargetUri,
+}
+
+impl<'a> RequestControl for BorrowedMethod<'a> {
+    type MethodData = &'a [u8];
+    type Target<'b>
+        = TargetUriRef<'b>
+    where
+        Self: 'b;
+
+    fn method(&self) -> &Method<Self::MethodData> {
+        &self.method
+    }
+
+    fn target(&self) -> Self::Target<'_> {
+        (&self.target).into()
+    }
+}
+
+impl IndexedRequestControl for BorrowedMethod<'_> {
+    type Indexing = FieldIndexing;
+    type IndexingRef<'a>
+        = &'a FieldIndexing
+    where
+        Self: 'a;
+    type IndexingMut<'a>
+        = &'a mut FieldIndexing
+    where
+        Self: 'a;
+
+    fn indexing_ref(&self) -> Self::IndexingRef<'_> {
+        &self.policy
+    }
+
+    fn indexing_mut(&mut self) -> Self::IndexingMut<'_> {
+        &mut self.policy
+    }
+}
+
+struct FixedConnect<'a> {
+    authority: Authority,
+    storage: PhantomData<&'a [u8]>,
+}
+
+impl<'a> RequestControl for FixedConnect<'a> {
+    type MethodData = &'a [u8];
+    type Target<'b>
+        = &'b Authority
+    where
+        Self: 'b;
+
+    fn method(&self) -> &Method<Self::MethodData> {
+        Method::connect()
+    }
+
+    fn target(&self) -> Self::Target<'_> {
+        &self.authority
+    }
+}
+
+struct BorrowedMethods<'a>(PhantomData<&'a [u8]>);
+
+impl<'a> HeadTypes for BorrowedMethods<'a> {
+    type RequestControl = Sum![BorrowedMethod<'a>, FixedConnect<'a>];
+    type ResponseControl = StatusCode;
+    type FieldLine = FieldLineWithoutIndexing;
+}
+
+#[test]
+fn request_head_borrows_methods_through_the_active_alternative() {
+    let input = *b"PATCH";
+    let RequestTarget::Uri(target) = uri() else {
+        unreachable!()
+    };
+    let mut head = RequestHead::<BorrowedMethods<'_>> {
+        control: Sum2::V0(BorrowedMethod {
+            policy: FieldIndexing::Allow,
+            method: Method::new(input.as_slice()).unwrap(),
+            target,
+        }),
+        fields: FieldSection::new(),
+    };
+    let Sum2::V0(control) = &head.control else {
+        panic!()
+    };
+    assert!(ptr::eq(head.method(), &control.method));
+    assert!(ptr::eq(head.method().as_bytes(), input.as_slice()));
+    assert!(matches!(head.target(), Sum2::V0(_)));
+
+    head.control = Sum2::V1(FixedConnect {
+        authority: Authority::new(b"example.com:443").unwrap(),
+        storage: PhantomData,
+    });
+    let fixed: &Method<&[u8]> = head.method();
+    assert_eq!(fixed, &Method::CONNECT);
+    assert!(ptr::eq(fixed.as_bytes(), Method::CONNECT.as_bytes()));
+    assert!(matches!(head.target(), Sum2::V1(_)));
+}
+
+#[test]
+fn a_later_sum_segment_preserves_slice_storage() {
+    type Control<'a> = Sum![
+        BorrowedMethod<'a>,
+        BorrowedMethod<'a>,
+        BorrowedMethod<'a>,
+        BorrowedMethod<'a>,
+        BorrowedMethod<'a>,
+        BorrowedMethod<'a>,
+        BorrowedMethod<'a>,
+        BorrowedMethod<'a>
+    ];
+
+    let input = *b"PATCH";
+    let RequestTarget::Uri(target) = uri() else {
+        unreachable!()
+    };
+    let mut control: Control<'_> = Sum1::Next(Sum7::V6(BorrowedMethod {
+        policy: FieldIndexing::Allow,
+        method: Method::new(input.as_slice()).unwrap(),
+        target,
+    }));
+    let method: &Method<&[u8]> = control.method();
+    assert!(ptr::eq(method.as_bytes(), input.as_slice()));
+    assert!(matches!(control.target(), Sum1::Next(Sum7::V6(_))));
+    let Sum1::Next(Sum7::V6(policy)) = control.indexing_mut() else {
+        panic!("expected the final alternative");
+    };
+    *policy = FieldIndexing::Never;
+    assert_eq!(
+        control.indexing_ref().into_owned(),
+        Sum1::Next(Sum7::V6(FieldIndexing::Never))
+    );
+    assert!(ptr::eq(control.method().as_bytes(), input.as_slice()));
 }

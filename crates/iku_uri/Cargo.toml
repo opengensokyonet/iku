@@ -8,4 +8,8 @@ description = "The parts of a target URI that HTTP uses (RFC 3986), checked at c
 
 [dependencies]
 bytes.workspace = true
+nitori_bytes.workspace = true
+nitori_call.workspace = true
+nitori_codec.workspace = true
+nitori_io.workspace = true
 snafu.workspace = true

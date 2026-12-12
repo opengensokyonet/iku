@@ -1,5 +1,37 @@
 use super::*;
-use alloc::format;
+use alloc::{format, vec::Vec};
+
+pub(crate) struct Borrowed<'a>(pub(crate) &'a [u8]);
+
+impl AsBuf for Borrowed<'_> {
+    type Buf<'a>
+        = &'a [u8]
+    where
+        Self: 'a;
+
+    fn as_buf(&self) -> &[u8] {
+        self.0
+    }
+}
+
+#[derive(Default)]
+struct Writes(Vec<Vec<u8>>);
+
+impl Hasher for Writes {
+    fn finish(&self) -> u64 {
+        0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        self.0.push(bytes.to_vec());
+    }
+}
+
+pub(crate) fn hash_writes(value: &impl Hash) -> Vec<Vec<u8>> {
+    let mut hasher = Writes::default();
+    value.hash(&mut hasher);
+    hasher.0
+}
 
 fn bytes(text: &'static str) -> Bytes {
     Bytes::from_static(text.as_bytes())
@@ -134,4 +166,60 @@ fn check_and_check_characters_agree_with_new() {
     assert!(check_characters(b"x-y").is_ok());
     let error = check_characters(b"x y").unwrap_err();
     assert_eq!((error.index(), error.byte()), (1, b' '));
+}
+
+#[test]
+fn every_split_preserves_token_equality_order_and_hash_input() {
+    let input = b"Abc-1!".repeat(25);
+    let expected = Token::new(Bytes::from(input.clone())).unwrap();
+    let shorter = Token::new(&input[..input.len() - 1]).unwrap();
+    let later = Token::from_static("Abc-10").unwrap();
+    let lower = input.to_ascii_lowercase();
+    let folded = Token::new(lower.as_slice()).unwrap();
+    for split in 0..=input.len() {
+        let (first, last) = input.split_at(split);
+        let token = Token::new(first.chain(last)).unwrap();
+        assert_eq!(token, expected, "at {split}");
+        assert!(token > shorter, "at {split}");
+        assert!(token < later, "at {split}");
+        assert_eq!(hash_writes(&token), hash_writes(&expected), "at {split}");
+        assert_ne!(token, folded, "at {split}");
+        assert!(token.eq_ignore_ascii_case(&lower), "at {split}");
+    }
+}
+
+#[test]
+fn token_keeps_borrowed_storage_and_lends_independent_cursors() {
+    let input = *b"Abcd";
+    let token = Token::new(Borrowed(&input)).unwrap();
+    let mut cursor = token.as_buf();
+    cursor.advance(2);
+    assert_eq!(cursor.chunk(), b"cd");
+    assert!(core::ptr::eq(token.as_bytes(), input.as_slice()));
+    assert!(core::ptr::eq(token.as_buf().chunk(), input.as_slice()));
+    assert_eq!(format!("{token:?}"), "Token(Abcd)");
+    assert!(core::ptr::eq(token.into_bytes().0, input.as_slice()));
+}
+
+#[test]
+fn token_error_indices_use_the_original_cursor_remainder_at_every_split() {
+    let input = b" ab cd";
+    for split in 0..=input.len() {
+        let (first, last) = input.split_at(split);
+        let mut data = first.chain(last);
+        data.advance(1);
+        let error = Token::new(data).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                TokenError::InvalidCharacter { source } if source.index() == 2 && source.byte() == b' '
+            ),
+            "at {split}: {error:?}"
+        );
+    }
+    let empty = b"".as_slice();
+    assert_eq!(
+        Token::new(empty.chain(empty)).unwrap_err(),
+        TokenError::Empty
+    );
 }

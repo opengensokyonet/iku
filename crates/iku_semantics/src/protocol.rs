@@ -3,9 +3,14 @@
 //! [RFC 8441]: https://www.rfc-editor.org/rfc/rfc8441.html
 //! [RFC 9220]: https://www.rfc-editor.org/rfc/rfc9220.html
 
+use crate::field::octets::compare;
 use crate::token::{self, TokenError};
-use bytes::Bytes;
-use core::fmt;
+use bytes::{Buf, Bytes};
+use core::{
+    fmt,
+    hash::{Hash, Hasher},
+};
+use nitori_bytes::AsBuf;
 use snafu::{ResultExt, Snafu};
 
 /// The value of the `:protocol` pseudo-header field of an extended CONNECT
@@ -13,46 +18,71 @@ use snafu::{ResultExt, Snafu};
 /// tokens (RFC 8441 §4, RFC 9110 §7.8), such as `websocket` or
 /// `webtransport`.
 ///
-/// The name is held in lowercase, since a protocol-name is case-insensitive
-/// (RFC 9110 §7.8, §16.7), so equality and hashing ignore the case of the
-/// name. The version is kept as written: RFC 9110 does not say that it is
-/// case-insensitive.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub struct Protocol {
-    bytes: Bytes,
+/// The name and version keep their original spelling. Equality and hashing
+/// ignore ASCII case in the name (RFC 9110 §7.8, §16.7). The version is
+/// case-sensitive.
+#[derive(Clone)]
+pub struct Protocol<D: AsBuf = Bytes> {
+    data: D,
     /// Where the `/` is, if there is a version.
     slash: Option<usize>,
 }
 
-impl Protocol {
-    /// Checks that `bytes` is an upgrade token, and lowercases its name.
+impl<D: AsBuf> Protocol<D> {
+    /// Checks that the remaining bytes in `data` form an upgrade token and
+    /// keeps its storage.
     ///
     /// # Errors
     ///
     /// [`ProtocolError`] if the name, or the version after a `/`, is not a
     /// token.
-    pub fn new(bytes: Bytes) -> Result<Self, ProtocolError> {
-        let slash = bytes.iter().position(|&b| b == b'/');
-        let (name, version) = match slash {
-            Some(slash) => (&bytes[..slash], Some(&bytes[slash + 1..])),
-            None => (&bytes[..], None),
-        };
-        token::check(name).context(NameSnafu)?;
-        if let Some(version) = version {
-            token::check(version).context(VersionSnafu)?;
-        }
-        let bytes = if name.iter().any(u8::is_ascii_uppercase) {
-            let mut lowered = bytes.to_vec();
-            lowered[..name.len()].make_ascii_lowercase();
-            Bytes::from(lowered)
+    pub fn new(data: D) -> Result<Self, ProtocolError> {
+        let slash = slash_offset(data.as_buf());
+        let mut bytes = data.as_buf();
+        if let Some(slash) = slash {
+            token::check_buf((&mut bytes).take(slash)).context(NameSnafu)?;
+            bytes.advance(1);
+            token::check_buf(bytes).context(VersionSnafu)?;
         } else {
-            bytes
-        };
-        Ok(Self { bytes, slash })
+            token::check_buf(bytes).context(NameSnafu)?;
+        }
+        Ok(Self { data, slash })
     }
 
-    /// As [`Protocol::new`], without copying `text` when its name is in
-    /// lowercase.
+    /// Borrows the protocol in its original spelling when the cursor can
+    /// yield a slice. For segmented storage, use [`AsBuf::as_buf`].
+    pub fn as_bytes<'a>(&'a self) -> &'a [u8]
+    where
+        D::Buf<'a>: Into<&'a [u8]>,
+    {
+        self.as_buf().into()
+    }
+
+    /// Borrows the name in its original spelling when the cursor can yield a slice.
+    pub fn name<'a>(&'a self) -> &'a [u8]
+    where
+        D::Buf<'a>: Into<&'a [u8]>,
+    {
+        let bytes = self.as_bytes();
+        &bytes[..self.slash.unwrap_or(bytes.len())]
+    }
+
+    /// Borrows the version, if present, when the cursor can yield a slice.
+    pub fn version<'a>(&'a self) -> Option<&'a [u8]>
+    where
+        D::Buf<'a>: Into<&'a [u8]>,
+    {
+        self.slash.map(|slash| &self.as_bytes()[slash + 1..])
+    }
+
+    /// Recovers the original storage without copying it.
+    pub fn into_bytes(self) -> D {
+        self.data
+    }
+}
+
+impl Protocol {
+    /// As [`Protocol::new`], without copying `text`.
     ///
     /// # Errors
     ///
@@ -60,33 +90,67 @@ impl Protocol {
     pub fn from_static(text: &'static str) -> Result<Self, ProtocolError> {
         Self::new(Bytes::from_static(text.as_bytes()))
     }
+}
 
-    /// The protocol, with the name in lowercase.
-    pub fn as_bytes(&self) -> &[u8] {
-        &self.bytes
+fn slash_offset(mut bytes: impl Buf) -> Option<usize> {
+    let mut offset = 0;
+    while bytes.has_remaining() {
+        let chunk = bytes.chunk();
+        if let Some(index) = chunk.iter().position(|&byte| byte == b'/') {
+            return Some(offset + index);
+        }
+        let len = chunk.len();
+        offset += len;
+        bytes.advance(len);
     }
+    None
+}
 
-    /// The name of the protocol, in lowercase.
-    pub fn name(&self) -> &[u8] {
-        &self.bytes[..self.slash.unwrap_or(self.bytes.len())]
-    }
+impl<D: AsBuf> AsBuf for Protocol<D> {
+    type Buf<'a>
+        = D::Buf<'a>
+    where
+        Self: 'a;
 
-    /// The version of the protocol, if there is one.
-    pub fn version(&self) -> Option<&[u8]> {
-        self.slash.map(|slash| &self.bytes[slash + 1..])
+    fn as_buf(&self) -> Self::Buf<'_> {
+        self.data.as_buf()
     }
 }
 
-impl fmt::Display for Protocol {
+impl<D: AsBuf, E: AsBuf> PartialEq<Protocol<E>> for Protocol<D> {
+    fn eq(&self, other: &Protocol<E>) -> bool {
+        let mut a = self.as_buf();
+        let mut b = other.as_buf();
+        if self.slash != other.slash || a.remaining() != b.remaining() {
+            return false;
+        }
+        if let Some(slash) = self.slash {
+            token::eq_ignore_ascii_case_buf((&mut a).take(slash), (&mut b).take(slash))
+                && compare(a, b).is_eq()
+        } else {
+            token::eq_ignore_ascii_case_buf(a, b)
+        }
+    }
+}
+
+impl<D: AsBuf> Eq for Protocol<D> {}
+
+impl<D: AsBuf> Hash for Protocol<D> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let mut bytes = self.as_buf();
+        let name_len = self.slash.unwrap_or(bytes.remaining());
+        token::hash_buf((&mut bytes).take(name_len), true, state);
+        token::hash_buf(bytes, false, state);
+    }
+}
+
+impl<D: AsBuf> fmt::Display for Protocol<D> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Tokens and `/` are ASCII.
-        self.bytes
-            .iter()
-            .try_for_each(|&byte| fmt::Write::write_char(f, char::from(byte)))
+        token::display_ascii(self.as_buf(), f)
     }
 }
 
-impl fmt::Debug for Protocol {
+impl<D: AsBuf> fmt::Debug for Protocol<D> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Protocol({self})")
     }

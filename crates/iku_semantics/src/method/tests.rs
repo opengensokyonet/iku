@@ -1,4 +1,5 @@
 use super::*;
+use crate::token::tests::{Borrowed, hash_writes};
 use alloc::format;
 
 const ALL: [Method; 8] = [
@@ -99,4 +100,66 @@ fn method_error_says_what_is_not_a_token() {
     let error = Method::from_static("").unwrap_err();
     assert_eq!(format!("{error}"), "the method is not a token");
     assert_eq!(format!("{}", error.token_error()), "a token is empty");
+}
+
+#[test]
+fn every_split_preserves_method_equality_hash_and_classification() {
+    let input = b"OPTIONS";
+    let lower = Method::from_static("options").unwrap();
+    for split in 0..=input.len() {
+        let (first, last) = input.split_at(split);
+        let method = Method::new(first.chain(last)).unwrap();
+        assert_eq!(method, Method::OPTIONS, "at {split}");
+        assert_ne!(method, lower, "at {split}");
+        assert_eq!(
+            hash_writes(&method),
+            hash_writes(&Method::OPTIONS),
+            "at {split}"
+        );
+        assert!(method.is_safe(), "at {split}");
+        assert!(method.is_idempotent(), "at {split}");
+        assert_eq!(format!("{method}"), "OPTIONS", "at {split}");
+    }
+}
+
+#[test]
+fn fixed_methods_and_parsed_methods_support_borrowed_storage() {
+    fn fixed_connect<D: AsBuf>(_: &D) -> &Method<D> {
+        Method::connect()
+    }
+
+    let input = *b"CONNECT";
+    let view = Borrowed(&input);
+    let fixed = fixed_connect(&view);
+    let method = Method::new(Borrowed(&input)).unwrap();
+    let mut cursor = method.as_buf();
+    cursor.advance(3);
+    assert_eq!(cursor.chunk(), b"NECT");
+    assert!(core::ptr::eq(method.as_bytes(), input.as_slice()));
+    assert!(core::ptr::eq(method.as_buf().chunk(), input.as_slice()));
+    assert_eq!(format!("{method:?}"), "Method(CONNECT)");
+
+    assert_eq!(fixed.as_bytes(), b"CONNECT");
+    assert_eq!(fixed, &method);
+    assert_eq!(hash_writes(fixed), hash_writes(&method));
+    assert!(!fixed.is_safe());
+    assert!(!fixed.is_idempotent());
+    assert_eq!(Method::<Borrowed<'_>>::options().as_bytes(), b"OPTIONS");
+    assert_eq!(Method::CONNECT.as_token().as_bytes(), b"CONNECT");
+}
+
+#[test]
+fn every_split_preserves_method_error_index() {
+    let input = b"GE T";
+    for split in 0..=input.len() {
+        let (first, last) = input.split_at(split);
+        let error = Method::new(first.chain(last)).unwrap_err().token_error();
+        assert!(
+            matches!(
+                error,
+                TokenError::InvalidCharacter { source } if source.index() == 2 && source.byte() == b' '
+            ),
+            "at {split}: {error:?}"
+        );
+    }
 }

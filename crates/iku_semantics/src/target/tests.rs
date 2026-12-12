@@ -28,7 +28,7 @@ fn target_uri_rejects_http_and_https_without_an_authority() {
         TargetUri::new(Scheme::HTTPS, None, PathAndQuery::ROOT),
         Err(MissingAuthorityError)
     );
-    // The scheme is lowercased on construction, so HTTP spelled in capitals is the same.
+    // Scheme comparisons ignore ASCII case, including for the authority requirement.
     let upper = Scheme::from_static("HTTP").unwrap();
     assert_eq!(
         TargetUri::new(upper, None, PathAndQuery::ROOT),

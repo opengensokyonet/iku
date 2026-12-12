@@ -12,14 +12,12 @@
 use core::borrow::Borrow;
 use iku_semantics::{
     field::{FieldIndexing, WithIndexing},
-    head::{IndexedRequestControl, IntoOwnedIndexing, IntoPlain, RequestControl},
+    head::{Connect, IndexedRequestControl, IntoOwnedIndexing, IntoPlain, RequestControl},
     method::Method,
     protocol::Protocol,
     target::{IndexedTargetUri, IndexedTargetUriRef, TargetUri, TargetUriRef},
 };
 use nitori_hetero::sum::Alternative;
-
-static CONNECT: Method = Method::CONNECT;
 
 /// An extended CONNECT always has a protocol and a target URI. Its method
 /// is fixed, so a different method cannot accompany the protocol.
@@ -32,10 +30,11 @@ pub struct ExtendedConnect {
 }
 
 impl RequestControl for ExtendedConnect {
+    type MethodData = <Connect as RequestControl>::MethodData;
     type Target<'a> = TargetUriRef<'a>;
 
-    fn method(&self) -> &Method {
-        &CONNECT
+    fn method(&self) -> &Method<Self::MethodData> {
+        Method::connect()
     }
 
     fn target(&self) -> TargetUriRef<'_> {
@@ -55,10 +54,11 @@ pub struct IndexedExtendedConnect {
 }
 
 impl RequestControl for IndexedExtendedConnect {
+    type MethodData = <Connect as RequestControl>::MethodData;
     type Target<'a> = IndexedTargetUriRef<'a>;
 
-    fn method(&self) -> &Method {
-        &CONNECT
+    fn method(&self) -> &Method<Self::MethodData> {
+        Method::connect()
     }
 
     fn target(&self) -> Self::Target<'_> {

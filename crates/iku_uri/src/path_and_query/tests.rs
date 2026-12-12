@@ -1,4 +1,5 @@
 use super::*;
+use crate::chars::tests::{Segmented, hash_trace};
 use alloc::format;
 
 fn new(text: &str) -> Result<PathAndQuery, PathAndQueryError> {
@@ -172,4 +173,48 @@ fn path_errors_display() {
         format!("{source}"),
         "byte 0x20 at 1 cannot be in a path or query"
     );
+}
+
+#[test]
+fn path_accepts_each_split_and_keeps_the_original_bytes() {
+    let input = b"/AAAAABBBBBCCCCCDDDDDEEEEEFFFFFGGGGGHHHHHIIIIIJJJJJKKKKKLLLLLMMMMM%2f?q=R%41";
+    let contiguous = PathAndQuery::new(input.as_slice()).unwrap();
+    for split in 0..=input.len() {
+        let path = PathAndQuery::new(Segmented::split_at(input, split)).unwrap();
+        assert_eq!(path, contiguous);
+        assert_eq!(hash_trace(&path), hash_trace(&contiguous));
+        assert_eq!(format!("{path}"), format!("{contiguous}"));
+        assert_eq!(path.question, contiguous.question);
+        let data = path.into_bytes();
+        assert!(IntoIter::new(data.as_buf()).eq(input.iter().copied()));
+    }
+    assert_ne!(
+        PathAndQuery::new(b"/A").unwrap(),
+        PathAndQuery::new(b"/a".as_slice()).unwrap()
+    );
+    assert_ne!(
+        PathAndQuery::new(b"/?A").unwrap(),
+        PathAndQuery::new(b"/?a".as_slice()).unwrap()
+    );
+}
+
+#[test]
+fn path_slices_borrow_the_original_storage() {
+    let input: &[u8] = b"/A?Bc";
+    let path = PathAndQuery::new(input).unwrap();
+    assert_eq!(path.path().as_ptr(), input.as_ptr());
+    assert_eq!(path.query().unwrap().as_ptr(), input[3..].as_ptr());
+    assert_eq!(path.into_bytes().as_ptr(), input.as_ptr());
+}
+
+#[test]
+fn path_errors_keep_their_byte_positions_at_each_split() {
+    let input = b"/a%2Fb?q=%2Z";
+    for split in 0..=input.len() {
+        let error = PathAndQuery::new(Segmented::split_at(input, split)).unwrap_err();
+        let PathAndQueryError::InvalidPercentEncoding { source } = error else {
+            panic!("expected an invalid percent encoding, got {error:?}");
+        };
+        assert_eq!(source.index(), 9);
+    }
 }

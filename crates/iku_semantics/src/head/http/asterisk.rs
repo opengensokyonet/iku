@@ -6,10 +6,9 @@ use crate::method::Method;
 use crate::target::{
     AsteriskTarget, AsteriskTargetRef, IndexedAsteriskTarget, IndexedAsteriskTargetRef,
 };
+use bytes::Bytes;
 use core::borrow::Borrow;
 use nitori_hetero::sum::Alternative;
-
-static OPTIONS: Method = Method::OPTIONS;
 
 /// An OPTIONS request for the asterisk target.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -18,10 +17,11 @@ pub struct Asterisk {
 }
 
 impl RequestControl for Asterisk {
+    type MethodData = Bytes;
     type Target<'a> = AsteriskTargetRef<'a>;
 
-    fn method(&self) -> &Method {
-        &OPTIONS
+    fn method(&self) -> &Method<Self::MethodData> {
+        Method::options()
     }
 
     fn target(&self) -> Self::Target<'_> {
@@ -38,10 +38,11 @@ pub struct IndexedAsterisk {
 }
 
 impl RequestControl for IndexedAsterisk {
+    type MethodData = Bytes;
     type Target<'a> = IndexedAsteriskTargetRef<'a>;
 
-    fn method(&self) -> &Method {
-        &OPTIONS
+    fn method(&self) -> &Method<Self::MethodData> {
+        Method::options()
     }
 
     fn target(&self) -> Self::Target<'_> {

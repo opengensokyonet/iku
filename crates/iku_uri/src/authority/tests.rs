@@ -1,4 +1,5 @@
 use super::*;
+use crate::chars::tests::{Segmented, hash_trace};
 use alloc::format;
 
 fn new(text: &str) -> Result<Authority, AuthorityError> {
@@ -48,10 +49,11 @@ fn authority_reads_a_name_and_port() {
 }
 
 #[test]
-fn authority_lowercases_the_host() {
+fn authority_retains_the_spelling_of_the_host() {
     // RFC 3986 §3.2.2: hosts are case-insensitive.
     let a = ok("EXAMPLE.Com:80");
-    assert_eq!(a.host_bytes(), b"example.com");
+    assert_eq!(a.host_bytes(), b"EXAMPLE.Com");
+    assert_eq!(a.host(), Host::RegName(b"EXAMPLE.Com"));
     assert_eq!(a, ok("example.com:80"));
 }
 
@@ -118,8 +120,8 @@ fn authority_reads_an_ipv6_literal_with_a_port() {
 }
 
 #[test]
-fn authority_lowercases_an_ipv6_literal() {
-    assert_eq!(ok("[2001:DB8::A]").host_bytes(), b"[2001:db8::a]");
+fn authority_keeps_the_original_ipv6_spelling() {
+    assert_eq!(ok("[2001:DB8::A]").host_bytes(), b"[2001:DB8::A]");
 }
 
 #[test]
@@ -138,13 +140,13 @@ fn authority_reads_an_ip_future_literal() {
     assert_eq!(a.host(), Host::IpFuture(b"v7.fe80::1"));
     assert_eq!(a.host_bytes(), b"[v7.fe80::1]");
     let a = ok("[V7.FE80::1]:80");
-    assert_eq!(a.host(), Host::IpFuture(b"v7.fe80::1"));
+    assert_eq!(a.host(), Host::IpFuture(b"V7.FE80::1"));
     assert_eq!(a.port(), Some(80));
 }
 
 #[test]
 fn authority_accepts_the_smallest_ip_future() {
-    assert_eq!(ok("[vF.a]").host(), Host::IpFuture(b"vf.a"));
+    assert_eq!(ok("[vF.a]").host(), Host::IpFuture(b"vF.a"));
     assert!(new("[v1.~!$&'()*+,;=:-._]").is_ok());
 }
 
@@ -491,4 +493,89 @@ fn eq_normalized_compares_ip_futures_and_keeps_kinds_apart() {
     // A registered name is not an IP address, even when it decodes to one.
     assert!(!ok("127.0.0.%31").eq_normalized(&ok("127.0.0.1"), &Scheme::HTTP));
     assert!(!ok("[::1]").eq_normalized(&ok("localhost"), &Scheme::HTTPS));
+}
+
+#[test]
+fn authority_reads_each_split_without_changing_comparison_or_output() {
+    for (input, canonical) in [
+        ("Ex%41mple.Com:00443", "ex%41mple.com:443"),
+        ("[V7.AT:Home]:", "[v7.at:home]"),
+        ("[2001:DB8::A]:00080", "[2001:db8::a]:80"),
+        (
+            "[FFFF:FFFF:FFFF:FFFF:FFFF:FFFF:255.255.255.255]",
+            "[ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255]",
+        ),
+        ("255.255.255.255:0", "255.255.255.255:0"),
+        ("www.EXAMPLE's.COM:", "www.example's.com"),
+    ] {
+        let plain = ok(canonical);
+        let input = input.as_bytes();
+        for split in 0..=input.len() {
+            let authority = Authority::from_data(Segmented::split_at(input, split)).unwrap();
+            assert_eq!(authority, plain);
+            assert_eq!(hash_trace(&authority), hash_trace(&plain));
+            assert_eq!(authority.port(), plain.port());
+            assert_eq!(authority.to_bytes().as_ref(), canonical.as_bytes());
+            assert_eq!(format!("{authority}"), canonical);
+            assert!(IntoIter::new(authority.as_buf()).eq(input.iter().copied()));
+        }
+    }
+}
+
+#[test]
+fn normalized_authority_reads_percent_encodings_across_parts() {
+    let input = b"%45xAm%70le.%43om:00443";
+    let other = Authority::from_data(b"example.com".as_slice()).unwrap();
+    let scheme = Scheme::new(b"HTTPS".as_slice()).unwrap();
+    for split in 0..=input.len() {
+        let authority = Authority::from_data(Segmented::split_at(input, split)).unwrap();
+        assert!(authority.eq_normalized(&other, &scheme));
+        assert_ne!(authority, other);
+    }
+}
+
+#[test]
+fn authority_ranges_are_relative_to_the_remaining_input() {
+    let mut input = Bytes::from_static(b"prefix:ExAmple.COM:0080");
+    input.advance(b"prefix:".len());
+    let input_ptr = input.as_ptr();
+    let authority = Authority::from_data(input).unwrap();
+    assert_eq!(authority.host_bytes(), b"ExAmple.COM");
+    assert_eq!(authority.host_bytes().as_ptr(), input_ptr);
+    assert_eq!(authority.as_buf().chunk(), b"ExAmple.COM:0080");
+    assert_eq!(authority.port(), Some(80));
+
+    let borrowed: &[u8] = b"[Vf.ShArEd]";
+    let authority = Authority::from_data(borrowed).unwrap();
+    let Host::IpFuture(text) = authority.host() else {
+        panic!("expected IPvFuture");
+    };
+    assert_eq!(text.as_ptr(), borrowed[1..].as_ptr());
+    assert_eq!(text, b"Vf.ShArEd");
+}
+
+#[test]
+fn authority_errors_keep_their_priorities_and_offsets_at_each_split() {
+    for input in [
+        "Ex%2:80",
+        "a b:99999",
+        "[Vf.?]:80a",
+        "[::1]x@",
+        "[::1]x",
+        "h:65536x",
+        "h:65536",
+        "[2001:DB8::z]:80",
+    ] {
+        let expected = err(input);
+        let input = input.as_bytes();
+        for split in 0..=input.len() {
+            let error = Authority::from_data(Segmented::split_at(input, split)).unwrap_err();
+            assert_eq!(error, expected, "split at {split}");
+        }
+    }
+
+    let AuthorityError::InvalidPortCharacter { source } = err("h:65536x") else {
+        panic!("expected an invalid port character");
+    };
+    assert_eq!((source.index(), source.byte()), (7, b'x'));
 }

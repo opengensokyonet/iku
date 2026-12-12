@@ -135,3 +135,39 @@ fn host_field_errors_display() {
     let error = read(&["a@b"]).unwrap_err();
     assert_eq!(format!("{error}"), "the host value is not an authority");
 }
+
+#[test]
+fn segmented_host_keeps_its_spelling_until_written() {
+    use bytes::Buf as _;
+    use nitori_bytes::AsBuf as _;
+
+    let original = Bytes::from_static(b"ExAmple.Org:0080");
+    let field = HostField::from_data(original.slice(..3).chain(original.slice(3..))).unwrap();
+    let mut raw = field.authority().unwrap().as_buf();
+    assert!(core::ptr::eq(raw.chunk(), &original[..3]));
+    assert_eq!(raw.copy_to_bytes(raw.remaining()), original);
+    assert_eq!(field.to_field_value().as_bytes(), b"example.org:80");
+}
+
+#[test]
+fn host_from_bytes_shares_the_original_host() {
+    let raw = Bytes::from(b"NEWS.Example:443".to_vec());
+    let mut fields = FieldSection::new();
+    fields.append(FieldLine::with_default_indexing(
+        FieldName::HOST,
+        FieldValue::new(raw.clone()).unwrap(),
+    ));
+    let host = HostField::from_fields(&fields).unwrap().unwrap();
+    let authority = host.authority().unwrap();
+    assert!(core::ptr::eq(authority.host_bytes(), &raw[..12]));
+    assert_eq!(host.to_field_value().as_bytes(), b"news.example:443");
+}
+
+#[test]
+fn host_equality_does_not_require_comparable_storage() {
+    use crate::token::tests::hash_writes;
+    let a = HostField::from_data(b"EX".as_slice().chain(b"AMPLE:080".as_slice())).unwrap();
+    let b = HostField::from_data(b"exam".as_slice().chain(b"ple:80".as_slice())).unwrap();
+    assert_eq!(a, b);
+    assert_eq!(hash_writes(&a), hash_writes(&b));
+}

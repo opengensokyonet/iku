@@ -1,0 +1,18 @@
+[package]
+name = "iku_pseudo_headers"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Typed pseudo-header fields shared by HTTP/2 and HTTP/3"
+
+[dependencies]
+iku_semantics.workspace = true
+iku_uri.workspace = true
+bytes.workspace = true
+nitori_bytes.workspace = true
+nitori_call.workspace = true
+nitori_codec.workspace = true
+nitori_hetero.workspace = true
+nitori_io.workspace = true
+snafu.workspace = true
