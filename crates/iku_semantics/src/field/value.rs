@@ -1,8 +1,9 @@
 //! Field values (RFC 9110 §5.5).
 
 use crate::chars::is_whitespace;
-use bytes::Bytes;
+use bytes::{Buf, Bytes};
 use core::fmt;
+use nitori_bytes::AsBuf;
 use snafu::Snafu;
 
 /// A field value (RFC 9110 §5.5).
@@ -19,21 +20,12 @@ use snafu::Snafu;
 /// the value.
 ///
 /// [RFC 9114 §4.2]: https://www.rfc-editor.org/rfc/rfc9114.html#section-4.2
-#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct FieldValue(Bytes);
+#[derive(Clone)]
+pub struct FieldValue<D = Bytes>(D);
+
+super::octets::field_octets!(FieldValue);
 
 impl FieldValue {
-    /// Checks that `bytes` is a field value.
-    ///
-    /// # Errors
-    ///
-    /// [`FieldValueError`] for the first rule that `bytes` breaks, looking from
-    /// the start: leading whitespace, then each byte, then trailing whitespace.
-    pub fn new(bytes: Bytes) -> Result<Self, FieldValueError> {
-        check(&bytes)?;
-        Ok(Self(bytes))
-    }
-
     /// As [`FieldValue::new`], without copying `text`.
     ///
     /// # Errors
@@ -45,43 +37,62 @@ impl FieldValue {
 
     /// A value made of other values' bytes that cannot break the rules.
     pub(crate) fn from_checked(bytes: Bytes) -> Self {
-        debug_assert!(check(&bytes).is_ok());
+        debug_assert!(check(bytes.as_buf()).is_ok());
         Self(bytes)
     }
 
-    /// The bytes of the value.
-    pub fn as_bytes(&self) -> &[u8] {
-        &self.0
+    /// Consumes the remaining bytes into an owned value, copying if needed.
+    ///
+    /// # Errors
+    ///
+    /// As [`FieldValue::new`].
+    pub fn from_buf(mut buf: impl Buf) -> Result<Self, FieldValueError> {
+        Self::new(buf.copy_to_bytes(buf.remaining()))
     }
+}
 
-    /// The value as [`Bytes`], without copying.
-    pub fn into_bytes(self) -> Bytes {
-        self.0
+impl<D: AsBuf> FieldValue<D> {
+    /// Checks the whole value and keeps the original storage.
+    ///
+    /// # Errors
+    ///
+    /// [`FieldValueError`] for the first rule that the value breaks, checking
+    /// leading whitespace, then each byte, then trailing whitespace.
+    pub fn new(bytes: D) -> Result<Self, FieldValueError> {
+        check(bytes.as_buf())?;
+        Ok(Self(bytes))
     }
 
     /// The number of bytes.
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.as_buf().remaining()
     }
 
     /// Whether the value is empty.
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        !self.as_buf().has_remaining()
     }
 }
 
-fn check(bytes: &[u8]) -> Result<(), FieldValueError> {
-    if bytes.first().copied().is_some_and(is_whitespace) {
+fn check(mut bytes: impl Buf) -> Result<(), FieldValueError> {
+    if bytes.chunk().first().copied().is_some_and(is_whitespace) {
         return LeadingWhitespaceSnafu.fail();
     }
-    if let Some(index) = bytes.iter().position(|&byte| is_control(byte)) {
-        return Err(FieldValueError::ControlCharacter {
-            index,
-            character: ControlCharacter(bytes[index]),
-        });
-    }
-    if bytes.last().copied().is_some_and(is_whitespace) {
-        return TrailingWhitespaceSnafu.fail();
+    let mut offset = 0;
+    while bytes.has_remaining() {
+        let chunk = bytes.chunk();
+        if let Some(index) = chunk.iter().position(|&byte| is_control(byte)) {
+            return Err(FieldValueError::ControlCharacter {
+                index: offset + index,
+                character: ControlCharacter(chunk[index]),
+            });
+        }
+        let n = chunk.len();
+        if n == bytes.remaining() && chunk.last().copied().is_some_and(is_whitespace) {
+            return TrailingWhitespaceSnafu.fail();
+        }
+        offset += n;
+        bytes.advance(n);
     }
     Ok(())
 }
@@ -91,9 +102,16 @@ const fn is_control(byte: u8) -> bool {
     (byte < 0x20 && byte != b'\t') || byte == 0x7f
 }
 
-impl fmt::Debug for FieldValue {
+impl<D: AsBuf> fmt::Debug for FieldValue<D> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "FieldValue(\"{}\")", self.0.escape_ascii())
+        f.write_str("FieldValue(\"")?;
+        let mut buf = self.as_buf();
+        while buf.has_remaining() {
+            let chunk = buf.chunk();
+            write!(f, "{}", chunk.escape_ascii())?;
+            buf.advance(chunk.len());
+        }
+        f.write_str("\")")
     }
 }
 

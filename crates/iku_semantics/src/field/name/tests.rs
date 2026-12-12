@@ -17,6 +17,25 @@ const CONSTANTS: [(FieldName, &str); 12] = [
 ];
 
 #[test]
+fn lowercase_names_report_absolute_positions_and_retain_the_token_error() {
+    let segmented = |suffix| b"content-".as_slice().chain(suffix);
+    let upper = FieldName::from_lowercase(segmented(b"lEngth".as_slice())).unwrap_err();
+    assert_eq!(upper, LowercaseFieldNameError::Uppercase { index: 9 });
+    let invalid = FieldName::from_lowercase(segmented(b"le:ngth".as_slice())).unwrap_err();
+    let LowercaseFieldNameError::Invalid { source } = invalid else {
+        panic!("expected an invalid token");
+    };
+    assert!(matches!(
+        source.token_error(),
+        TokenError::InvalidCharacter { source } if source.index() == 10 && source.byte() == b':'
+    ));
+    let empty = FieldName::from_lowercase(b"".as_slice()).unwrap_err();
+    assert!(matches!(
+        empty, LowercaseFieldNameError::Invalid { source } if source.token_error() == TokenError::Empty
+    ));
+}
+
+#[test]
 fn field_name_constants_are_lowercase_tokens() {
     for (constant, text) in CONSTANTS {
         assert_eq!(constant.as_bytes(), text.as_bytes());

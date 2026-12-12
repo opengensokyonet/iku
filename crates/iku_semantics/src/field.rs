@@ -8,14 +8,36 @@
 //! - [`FieldSection`]: the field lines of a header or trailer section, in
 //!   their order, with repeated names kept.
 //! - [`list`]: the members of a list-based field value (§5.6.1).
+//!
+//! [`FieldName::from_lowercase`] and [`FieldValue::new`] validate the bytes
+//! in place. The storage can lend a new cursor for each read through
+//! [`nitori_bytes::AsBuf`], even when the field spans several chunks.
+//! Use [`FieldName::from_buf`] or [`FieldValue::from_buf`] to consume a
+//! one-shot buffer into an owned value.
+//!
+//! ```
+//! use bytes::Buf;
+//! use iku_semantics::field::{FieldName, FieldValue};
+//! use nitori_bytes::AsBuf;
+//!
+//! let name = FieldName::from_lowercase(b"content-".as_slice().chain(b"length".as_slice()))?;
+//! assert_eq!(name, FieldName::CONTENT_LENGTH);
+//! let value = FieldValue::new(b"12".as_slice().chain(b"34".as_slice()))?;
+//! let mut cursor = value.as_buf();
+//! cursor.advance(2);
+//! assert_eq!(cursor.chunk(), b"34");
+//! assert_eq!(value.len(), 4);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 mod line;
 pub mod list;
 mod name;
+mod octets;
 mod section;
 mod value;
 
 pub use line::{FieldIndexing, FieldLine};
-pub use name::{FieldName, FieldNameError};
+pub use name::{FieldName, FieldNameError, LowercaseFieldNameError};
 pub use section::{FieldSection, SetCookieNotCombinableError};
 pub use value::{ControlCharacter, FieldValue, FieldValueError};

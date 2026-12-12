@@ -57,6 +57,7 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "iku_uri",
+ "nitori_bytes",
  "snafu",
 ]
 
@@ -89,6 +90,14 @@ name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+
+[[package]]
+name = "nitori_bytes"
+version = "0.0.0"
+source = "git+https://github.com/opengensokyonet/nitori?rev=10e5727604a70e59a7f5a6785fd7cf944a0c866f#10e5727604a70e59a7f5a6785fd7cf944a0c866f"
+dependencies = [
+ "bytes",
+]
 
 [[package]]
 name = "nitori_call"

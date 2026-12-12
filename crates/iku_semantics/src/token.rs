@@ -1,7 +1,7 @@
 //! Tokens (RFC 9110 §5.6.2).
 
 use crate::chars::is_tchar;
-use bytes::Bytes;
+use bytes::{Buf, Bytes};
 use core::fmt;
 use snafu::{ResultExt, Snafu};
 
@@ -63,10 +63,26 @@ impl Token {
 
 /// Checks the bytes of a token.
 pub(crate) fn check(bytes: &[u8]) -> Result<(), TokenError> {
-    if bytes.is_empty() {
+    check_buf(bytes)
+}
+
+/// Checks the entire token, reporting positions from its first byte.
+pub(crate) fn check_buf(mut bytes: impl Buf) -> Result<(), TokenError> {
+    if !bytes.has_remaining() {
         return EmptySnafu.fail();
     }
-    check_characters(bytes).context(InvalidCharacterSnafu)
+    let mut offset = 0;
+    while bytes.has_remaining() {
+        let chunk = bytes.chunk();
+        if let Err(mut error) = check_characters(chunk) {
+            error.index += offset;
+            return Err(error).context(InvalidCharacterSnafu);
+        }
+        let n = chunk.len();
+        offset += n;
+        bytes.advance(n);
+    }
+    Ok(())
 }
 
 /// Checks that every byte is a `tchar`, for bytes known not to be empty.
