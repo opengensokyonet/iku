@@ -36,6 +36,8 @@ Use `ParseField<D>` when you already have the values of one field in section ord
 
 Heads can implement `SetField<F, D>` to accept a complete typed value for a field key `F`. The input storage `D` defaults to `Bytes`. For fields that support appending one member at a time, `MemberField` describes the member type and `AppendMember` lets the head add it after the existing members. Adding a member need not add a line. Use `FieldSection::append` to append a complete line.
 
+If `set_field` or `append_member` returns an error, the head must still expose the same control data, field lines in the same order, indexing policies and typed read results. This includes any errors returned when reading the original fields.
+
 ## Pseudo-header values
 
 Select a flat list of pseudo-header markers for `PseudoHeaderCollector`. The base part declares the HTTP fields. The extended CONNECT part contributes only `:protocol`. Each occupied slot holds a checked value and its indexing policy. The collector checks the name, direction, repetition and syntax of each field. Once the section is complete, pass the collector to `Part::request` in the selected package. With extended CONNECT enabled the result is a sum of the base request forms and extended CONNECT. An absent `:protocol` delegates to the base rules. For a response, use the base part's `Part::response` with either selection.

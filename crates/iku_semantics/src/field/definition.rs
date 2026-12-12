@@ -136,6 +136,9 @@ pub trait SetField<F: FieldDefinition, D: AsBuf = Bytes> {
     /// # Errors
     ///
     /// Returns the implementation's error if it cannot store the new value.
+    /// On `Err`, all observable state must remain unchanged, including control
+    /// data, field lines and their order, indexing policies and the results of
+    /// typed reads. Implementations may rebuild internal caches.
     fn set_field(&mut self, key: F, value: F::Value<D>) -> Result<(), Self::Error>;
 }
 
@@ -172,5 +175,7 @@ pub trait AppendMember<F: MemberField, D: AsBuf = Bytes> {
     ///
     /// Returns the implementation's error if it cannot extend the field,
     /// for example because it cannot parse the existing members.
+    /// On `Err`, all observable state must remain unchanged, as for
+    /// [`SetField::set_field`].
     fn append_member(&mut self, key: F, member: F::Member<D>) -> Result<(), Self::Error>;
 }

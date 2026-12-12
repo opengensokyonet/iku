@@ -1,6 +1,13 @@
 use core::{error::Error, num::ParseIntError};
 
-use iku_semantics::field::{AppendMember, FieldDefinition, FieldName, MemberField, SetField};
+use bytes::Bytes;
+use iku_semantics::{
+    field::{
+        AppendMember, FieldDefinition, FieldIndexing, FieldLine, FieldName, FieldSection,
+        FieldValue, MemberField, ReadField, SetField, WithIndexing,
+    },
+    status::StatusCode,
+};
 use nitori_bytes::AsBuf;
 use snafu::{ResultExt, Snafu, ensure};
 
@@ -19,7 +26,68 @@ impl MemberField for NumberList {
     type Member<D: AsBuf> = u8;
 }
 
-struct NumberHead(Vec<String>);
+#[derive(Clone)]
+struct NumberHead {
+    status: WithIndexing<StatusCode>,
+    fields: FieldSection,
+}
+
+fn head(first: &'static str, last: &'static str) -> NumberHead {
+    use FieldIndexing::{Allow, Never, NoInsert};
+    let fields = [
+        (NumberList::name(), first, Never),
+        (
+            FieldName::from_static("x-other").unwrap(),
+            "unchanged",
+            Allow,
+        ),
+        (NumberList::name(), last, NoInsert),
+    ]
+    .map(|(name, text, indexing)| FieldLine {
+        name,
+        value: FieldValue::from_static(text).unwrap(),
+        indexing,
+    })
+    .into_iter()
+    .collect();
+    NumberHead {
+        status: WithIndexing {
+            value: StatusCode::new(200).unwrap(),
+            indexing: NoInsert,
+        },
+        fields,
+    }
+}
+
+fn number_line(number: u8) -> FieldLine {
+    let value = FieldValue::new(Bytes::from(number.to_string())).unwrap();
+    FieldLine::with_default_indexing(NumberList::name(), value)
+}
+
+impl ReadField<NumberList> for NumberHead {
+    type Data<'a> = Bytes;
+    type Output<'a> = Vec<u8>;
+
+    fn read_field(&self, _: NumberList) -> Result<Option<Vec<u8>>, ParseIntError> {
+        let name = NumberList::name();
+        let numbers = self
+            .fields
+            .get_all(&name)
+            .map(|value| {
+                core::str::from_utf8(value.as_bytes())
+                    .expect("test lines are constructed from strings")
+                    .parse::<u8>()
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((!numbers.is_empty()).then_some(numbers))
+    }
+}
+
+fn assert_unchanged(head: &NumberHead, before: &NumberHead) {
+    assert_eq!(head.status, before.status);
+    assert_eq!(head.fields, before.fields);
+    assert_eq!(head.read_field(NumberList), before.read_field(NumberList));
+}
 
 #[derive(Debug, Snafu)]
 #[snafu(display("a replacement may contain at most three numbers"))]
@@ -36,7 +104,8 @@ impl SetField<NumberList> for NumberHead {
 
     fn set_field(&mut self, _: NumberList, value: Vec<u8>) -> Result<(), Self::Error> {
         ensure!(value.len() <= 3, ReplacementLimitSnafu);
-        self.0 = value.into_iter().map(|number| number.to_string()).collect();
+        self.fields.remove_all(&NumberList::name());
+        self.fields.extend(value.into_iter().map(number_line));
         Ok(())
     }
 }
@@ -45,10 +114,8 @@ impl AppendMember<NumberList> for NumberHead {
     type Error = AppendNumberError;
 
     fn append_member(&mut self, _: NumberList, member: u8) -> Result<(), Self::Error> {
-        for row in &self.0 {
-            row.parse::<u8>().context(AppendNumberSnafu)?;
-        }
-        self.0.push(member.to_string());
+        self.read_field(NumberList).context(AppendNumberSnafu)?;
+        self.fields.append(number_line(member));
         Ok(())
     }
 }
@@ -63,27 +130,29 @@ fn append<H: AppendMember<NumberList>>(head: &mut H, number: u8) -> Result<(), H
 
 #[test]
 fn typed_edits_replace_the_list_and_append_members_in_order() {
-    let mut head = NumberHead(vec!["9".into(), "8".into()]);
+    let mut head = head("09", "8");
+    let before = head.clone();
     let _: ReplacementLimitError = replace(&mut head, vec![4, 5, 6, 7]).unwrap_err();
-    assert_eq!(head.0, ["9", "8"]);
+    assert_unchanged(&head, &before);
 
     replace(&mut head, vec![1, 2]).unwrap();
-    assert_eq!(head.0, ["1", "2"]);
+    assert_eq!(head.read_field(NumberList), Ok(Some(vec![1, 2])));
 
     append(&mut head, 2).unwrap();
     append(&mut head, 3).unwrap();
-    assert_eq!(head.0, ["1", "2", "2", "3"]);
+    assert_eq!(head.read_field(NumberList), Ok(Some(vec![1, 2, 2, 3])));
 }
 
 #[test]
 fn appending_to_a_malformed_list_preserves_its_parse_error() {
-    let mut head = NumberHead(vec!["7".into(), "bad".into()]);
+    let mut head = head("7", "bad");
+    let before = head.clone();
     let error: AppendNumberError = append(&mut head, 8).unwrap_err();
     assert_eq!(
         error.source().unwrap().downcast_ref::<ParseIntError>(),
         Some(&"bad".parse::<u8>().unwrap_err()),
     );
-    assert_eq!(head.0, ["7", "bad"]);
+    assert_unchanged(&head, &before);
     replace(&mut head, vec![8]).unwrap();
-    assert_eq!(head.0, ["8"]);
+    assert_eq!(head.read_field(NumberList), Ok(Some(vec![8])));
 }
