@@ -1,11 +1,10 @@
-//! A field defined outside the semantics package can lend its checked value
-//! through the ordinary request and response heads.
+//! Ordinary heads forward each operation supported by their field section.
 
 use iku_semantics::{
     content_length::{ContentLength, ContentLengthError, ContentLengthKey},
     field::{
-        Field, FieldDefinition, FieldLine, FieldName, FieldSection, FieldValue, ParseField,
-        ReadField,
+        AppendMember, Field, FieldDefinition, FieldLine, FieldName, FieldSection, FieldValue,
+        MemberField, ParseField, ReadField, SetField,
     },
     head::{Connect, ConnectRequests, HeadTypes, RequestHead, ResponseHead},
     host::{HostFieldError, HostKey},
@@ -112,4 +111,61 @@ fn response_checks_all_current_lines_using_each_fields_own_rules() {
             second: 13
         }),
     );
+    let status = response.status();
+    let Ok(()) = response.set_field(ContentLengthKey, ContentLength::new(18));
+    assert_eq!(response.status(), status);
+    assert_eq!(
+        response.read_field(ContentLengthKey),
+        Ok(Some(ContentLength::new(18)))
+    );
+}
+
+struct Members;
+
+impl FieldDefinition for Members {
+    fn name() -> FieldName {
+        FieldName::from_static("example-members").unwrap()
+    }
+
+    type Value<D: AsBuf> = Vec<FieldValue<D>>;
+    type Error = !;
+}
+
+impl MemberField for Members {
+    type Member<D: AsBuf> = FieldValue<D>;
+}
+
+#[derive(Debug, PartialEq, Eq, Snafu)]
+#[snafu(display("the example field already has two members"))]
+struct MemberLimitError;
+
+impl AppendMember<Members> for FieldSection {
+    type Error = MemberLimitError;
+
+    fn append_member(&mut self, _: Members, member: FieldValue) -> Result<(), Self::Error> {
+        if self.get_all(&Members::name()).nth(1).is_some() {
+            return Err(MemberLimitError);
+        }
+        self.append(FieldLine::with_default_indexing(Members::name(), member));
+        Ok(())
+    }
+}
+
+#[test]
+fn append_needs_neither_a_reader_nor_a_setter_and_preserves_the_sections_error() {
+    let mut response = ResponseHead::<Types> {
+        control: StatusCode::new(200).unwrap(),
+        fields: [line(Members::name(), "first")].into_iter().collect(),
+    };
+    let mut expected = response.clone();
+    expected.fields.append(line(Members::name(), "second"));
+    response
+        .append_member(Members, FieldValue::from_static("second").unwrap())
+        .unwrap();
+    assert_eq!(response, expected);
+    assert_eq!(
+        response.append_member(Members, FieldValue::from_static("third").unwrap()),
+        Err(MemberLimitError)
+    );
+    assert_eq!(response, expected);
 }

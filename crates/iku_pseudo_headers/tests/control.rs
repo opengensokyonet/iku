@@ -2,9 +2,14 @@ use bytes::Bytes;
 use core::{error::Error, ptr};
 use iku_pseudo_headers::{IntoRequestControlError, PseudoHeader, RequestPseudoHeaders, StorageFor};
 use iku_semantics::{
-    field::{FieldIndexing, WithIndexing},
-    head::{IndexedHttpRequestControl, IntoPlain, RequestControl, RequestControlError},
+    field::{FieldIndexing, FieldLine, FieldName, FieldValue, ReadField, SetField, WithIndexing},
+    head::{
+        HeadTypes, IndexedHttpRequestControl, IntoPlain, RequestControl, RequestControlError,
+        RequestHead,
+    },
+    host::{HostField, HostKey},
     method::Method,
+    status::StatusCode,
     target::MissingAuthorityError,
 };
 use iku_uri::{Authority, PathAndQuery, Scheme};
@@ -158,6 +163,42 @@ fn only_the_selected_authority_supplies_its_indexing_policy() {
             assert_eq!(target.indexing, expected.indexing);
             assert_round_trip(control);
         }
+    }
+}
+
+#[test]
+fn editing_host_keeps_the_authority_originally_taken_from_host() {
+    enum Types {}
+    impl HeadTypes for Types {
+        type RequestControl = IndexedHttpRequestControl;
+        type ResponseControl = StatusCode;
+        type FieldLine = FieldLine;
+    }
+
+    for make_request in [standard, asterisk] {
+        let control = make_request(None)
+            .into_control(Some(authority(b"a.example", Never)))
+            .unwrap();
+        let mut head = RequestHead::<Types> {
+            control: control.clone(),
+            fields: [FieldLine {
+                name: FieldName::HOST,
+                value: FieldValue::from_static("a.example").unwrap(),
+                indexing: Never,
+            }]
+            .into_iter()
+            .collect(),
+        };
+        head.fields_mut().iter_mut().next().unwrap().indexing = NoInsert;
+        let Ok(()) = head.set_field(
+            HostKey,
+            HostField::from_data(b"b.example".as_slice()).unwrap(),
+        );
+
+        let host = head.read_field(HostKey).unwrap().unwrap();
+        assert_eq!(host.authority().unwrap().host_bytes(), b"b.example");
+        assert_eq!(head.fields().iter().next().unwrap().indexing, NoInsert);
+        assert_eq!(head.control, control);
     }
 }
 

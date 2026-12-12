@@ -3,6 +3,10 @@
 //! Each head contains checked control data and an ordered field section.
 //! The selected HTTP parts determine the control data, including which
 //! request targets can occur. A head does not include content or trailers.
+//!
+//! The heads delegate [`SetField`] and [`AppendMember`] to the field section.
+//! Editing `Host` leaves the request target and its indexing policies intact.
+//! The HTTP version must handle any discrepancy when writing the request.
 
 mod http;
 mod indexing;
@@ -20,7 +24,9 @@ pub use indexing::{IndexedRequestControl, IndexedResponseControl, IntoOwnedIndex
 pub use plain::{IntoPlain, PlainHeadError};
 pub use response::{IndexedResponses, ResponseControl, Responses};
 
-use crate::field::{Field, FieldDefinition, FieldSection, ReadField};
+use crate::field::{
+    AppendMember, Field, FieldDefinition, FieldSection, MemberField, ReadField, SetField,
+};
 use crate::method::Method;
 use crate::status::StatusCode;
 use core::fmt;
@@ -147,6 +153,28 @@ macro_rules! head {
 
             fn read_field(&self, key: F) -> Result<Option<Self::Output<'_>>, F::Error> {
                 self.fields.read_field(key)
+            }
+        }
+
+        impl<T: HeadTypes, F: FieldDefinition, D: AsBuf> SetField<F, D> for $head<T>
+        where
+            FieldSection<T::FieldLine>: SetField<F, D>,
+        {
+            type Error = <FieldSection<T::FieldLine> as SetField<F, D>>::Error;
+
+            fn set_field(&mut self, key: F, value: F::Value<D>) -> Result<(), Self::Error> {
+                self.fields.set_field(key, value)
+            }
+        }
+
+        impl<T: HeadTypes, F: MemberField, D: AsBuf> AppendMember<F, D> for $head<T>
+        where
+            FieldSection<T::FieldLine>: AppendMember<F, D>,
+        {
+            type Error = <FieldSection<T::FieldLine> as AppendMember<F, D>>::Error;
+
+            fn append_member(&mut self, key: F, member: F::Member<D>) -> Result<(), Self::Error> {
+                self.fields.append_member(key, member)
             }
         }
 
