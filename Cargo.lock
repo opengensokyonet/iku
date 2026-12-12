@@ -113,7 +113,7 @@ dependencies = [
 [[package]]
 name = "nitori_call"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=dfbe1d00e9a25f31432492f4d3d9024febbbd97c#dfbe1d00e9a25f31432492f4d3d9024febbbd97c"
+source = "git+https://github.com/opengensokyonet/nitori?rev=d33b72af6adc3d0e55616aa09ef3b7d5d35aac71#d33b72af6adc3d0e55616aa09ef3b7d5d35aac71"
 dependencies = [
  "bytes",
  "futures-core",
@@ -125,7 +125,7 @@ dependencies = [
 [[package]]
 name = "nitori_call_macros"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=dfbe1d00e9a25f31432492f4d3d9024febbbd97c#dfbe1d00e9a25f31432492f4d3d9024febbbd97c"
+source = "git+https://github.com/opengensokyonet/nitori?rev=d33b72af6adc3d0e55616aa09ef3b7d5d35aac71#d33b72af6adc3d0e55616aa09ef3b7d5d35aac71"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -135,7 +135,7 @@ dependencies = [
 [[package]]
 name = "nitori_codec"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=dfbe1d00e9a25f31432492f4d3d9024febbbd97c#dfbe1d00e9a25f31432492f4d3d9024febbbd97c"
+source = "git+https://github.com/opengensokyonet/nitori?rev=d33b72af6adc3d0e55616aa09ef3b7d5d35aac71#d33b72af6adc3d0e55616aa09ef3b7d5d35aac71"
 dependencies = [
  "bytes",
  "nitori_call",
@@ -153,7 +153,7 @@ source = "git+https://github.com/opengensokyonet/nitori?rev=d33b72af6adc3d0e5561
 [[package]]
 name = "nitori_io"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=dfbe1d00e9a25f31432492f4d3d9024febbbd97c#dfbe1d00e9a25f31432492f4d3d9024febbbd97c"
+source = "git+https://github.com/opengensokyonet/nitori?rev=d33b72af6adc3d0e55616aa09ef3b7d5d35aac71#d33b72af6adc3d0e55616aa09ef3b7d5d35aac71"
 dependencies = [
  "bytes",
  "nitori_call",
@@ -188,7 +188,7 @@ dependencies = [
 [[package]]
 name = "sakuya_var_int"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/sakuya?rev=ee8a9500a429520d105bde619b91e156f76f1a48#ee8a9500a429520d105bde619b91e156f76f1a48"
+source = "git+https://github.com/opengensokyonet/sakuya?rev=274f22286b05980df0830097768e7b676ae0c440#274f22286b05980df0830097768e7b676ae0c440"
 dependencies = [
  "bytes",
  "nitori_call",
