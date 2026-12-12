@@ -5,6 +5,7 @@ use crate::key::Key;
 use crate::keyed_members::KeyedMembers;
 use crate::syntax::{Parser, SyntaxError};
 use alloc::vec::Vec;
+use nitori_bytes::AsBuf;
 
 /// The parameters of an item or an inner list: an ordered map from keys to
 /// bare items (RFC 9651 §3.1.2).
@@ -54,7 +55,7 @@ impl Parameters {
 
     /// Parses the parameters (§4.2.3.2). A key that is already there gets the
     /// later value and keeps its place.
-    pub(crate) fn parse(parser: &mut Parser) -> Result<Self, SyntaxError> {
+    pub(crate) fn parse(parser: &mut Parser<'_, impl AsBuf>) -> Result<Self, SyntaxError> {
         let mut parameters = KeyedMembers::new();
         while parser.peek() == Some(b';') {
             parser.advance();

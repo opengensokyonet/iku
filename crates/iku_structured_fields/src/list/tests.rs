@@ -222,7 +222,7 @@ fn empty_list_has_no_field_value() {
 
 #[test]
 fn from_fields_without_the_field_is_none() {
-    assert_eq!(List::from_fields(&FieldSection::new(), &name()), Ok(None));
+    assert_eq!(List::from_fields(&<FieldSection>::new(), &name()), Ok(None));
     let mut fields = FieldSection::new();
     fields.append(FieldLine::with_default_indexing(
         FieldName::from_static("other").unwrap(),

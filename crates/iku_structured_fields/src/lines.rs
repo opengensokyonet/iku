@@ -4,15 +4,16 @@
 use crate::syntax::{ExpectedCommaSnafu, Parser, SyntaxError, TrailingCommaSnafu};
 use core::iter::Peekable;
 use iku_semantics::field::FieldValue;
+use nitori_bytes::AsBuf;
 use snafu::Snafu;
 
 /// Parses the next member of a list or a dictionary in `parser` (§4.2.1,
 /// §4.2.2): `None` at the end of the line. `after_member` tells whether a
 /// member has been read from this line, so that a comma comes first.
-pub(crate) fn next_member<T>(
-    parser: &mut Parser,
+pub(crate) fn next_member<'a, D: AsBuf, T>(
+    parser: &mut Parser<'a, D>,
     after_member: &mut bool,
-    parse_member: fn(&mut Parser) -> Result<T, SyntaxError>,
+    parse_member: fn(&mut Parser<'a, D>) -> Result<T, SyntaxError>,
 ) -> Result<Option<T>, SyntaxError> {
     if *after_member {
         parser.skip_ows();
@@ -46,14 +47,14 @@ pub(crate) fn next_member<T>(
 
 /// The members of a list or a dictionary over several field lines, parsed
 /// one at a time, as if the lines were combined with commas (§4.2).
-pub(crate) struct LineMembers<'a, I: Iterator<Item = &'a FieldValue>, T> {
+pub(crate) struct LineMembers<'a, D: AsBuf + 'a, I: Iterator<Item = &'a FieldValue<D>>, T> {
     lines: Peekable<I>,
-    state: State,
-    parse_member: fn(&mut Parser) -> Result<T, SyntaxError>,
+    state: State<'a, D>,
+    parse_member: fn(&mut Parser<'a, FieldValue<D>>) -> Result<T, SyntaxError>,
 }
 
 /// Where a [`LineMembers`] is in the lines.
-enum State {
+enum State<'a, D: AsBuf + 'a> {
     /// Before a line: the first one, or the one after a line that has ended.
     BeforeLine {
         /// The index that the next line has, from 0.
@@ -64,7 +65,7 @@ enum State {
         /// The index of the line.
         line: usize,
         /// The rest of the line.
-        parser: Parser,
+        parser: Parser<'a, FieldValue<D>>,
         /// Whether a member has been read from this line, so that a comma
         /// comes before the next one.
         after_member: bool,
@@ -73,8 +74,11 @@ enum State {
     Done,
 }
 
-impl<'a, I: Iterator<Item = &'a FieldValue>, T> LineMembers<'a, I, T> {
-    pub(crate) fn new(lines: I, parse_member: fn(&mut Parser) -> Result<T, SyntaxError>) -> Self {
+impl<'a, D: AsBuf + 'a, I: Iterator<Item = &'a FieldValue<D>>, T> LineMembers<'a, D, I, T> {
+    pub(crate) fn new(
+        lines: I,
+        parse_member: fn(&mut Parser<'a, FieldValue<D>>) -> Result<T, SyntaxError>,
+    ) -> Self {
         Self {
             lines: lines.peekable(),
             state: State::BeforeLine { line: 0 },
@@ -83,7 +87,9 @@ impl<'a, I: Iterator<Item = &'a FieldValue>, T> LineMembers<'a, I, T> {
     }
 }
 
-impl<'a, I: Iterator<Item = &'a FieldValue>, T> Iterator for LineMembers<'a, I, T> {
+impl<'a, D: AsBuf + 'a, I: Iterator<Item = &'a FieldValue<D>>, T> Iterator
+    for LineMembers<'a, D, I, T>
+{
     type Item = Result<T, FieldLinesError>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -108,7 +114,7 @@ impl<'a, I: Iterator<Item = &'a FieldValue>, T> Iterator for LineMembers<'a, I, 
                     }
                     self.state = State::InLine {
                         line,
-                        parser: Parser::new(value.clone().into_bytes()),
+                        parser: Parser::new(value),
                         after_member: false,
                     };
                 }

@@ -1,8 +1,8 @@
 //! The fields that the Capsule Protocol reads and forbids (RFC 9297 §3.2,
 //! §3.4).
 
-use iku_semantics::field::{FieldName, FieldSection, FieldValue};
-use iku_semantics::head::ResponseHead;
+use iku_semantics::field::{Field, FieldName, FieldSection, FieldValue};
+use iku_semantics::head::{HeadTypes, ResponseHead};
 use iku_semantics::status::{StatusClass, StatusCode};
 use iku_structured_fields::{BareItem, Item};
 use snafu::Snafu;
@@ -31,7 +31,7 @@ pub fn capsule_protocol_field_value() -> FieldValue {
 /// [`response_uses_capsule_protocol`] (RFC 9297 §3.2). It reads the field
 /// only: an upgrade token that uses the Capsule Protocol by its definition,
 /// such as `connect-udp`, implies it without the field (§3.2, §3.4).
-pub fn uses_capsule_protocol(fields: &FieldSection) -> bool {
+pub fn uses_capsule_protocol<L: Field>(fields: &FieldSection<L>) -> bool {
     matches!(
         Item::from_fields(fields, &capsule_protocol_field_name()),
         Ok(Some(item)) if *item.bare_item() == BareItem::Boolean(true)
@@ -55,8 +55,8 @@ pub fn uses_capsule_protocol(fields: &FieldSection) -> bool {
 /// [`CapsuleProtocolStatusError`] if the status code is 204, 205 or 206 and the
 /// fields say that the protocol is in use: those responses must not use it,
 /// and the recipient treats the message as malformed (§3.2).
-pub fn response_uses_capsule_protocol(
-    head: &ResponseHead,
+pub fn response_uses_capsule_protocol<T: HeadTypes>(
+    head: &ResponseHead<T>,
 ) -> Result<bool, CapsuleProtocolStatusError> {
     let status = head.status();
     let allowed = status.get() == 101 || status.class() == StatusClass::Successful;
@@ -92,7 +92,9 @@ impl CapsuleProtocolStatusError {
 ///
 /// [`CapsuleMessageFieldError`] for the first of them, in that order. The
 /// recipient treats the message as malformed (§3.2).
-pub fn check_capsule_message_fields(fields: &FieldSection) -> Result<(), CapsuleMessageFieldError> {
+pub fn check_capsule_message_fields<L: Field>(
+    fields: &FieldSection<L>,
+) -> Result<(), CapsuleMessageFieldError> {
     if fields.contains(&FieldName::CONTENT_LENGTH) {
         return Err(CapsuleMessageFieldError::ContentLength);
     }

@@ -8,6 +8,7 @@ use crate::syntax::{
 use alloc::string::ToString;
 use alloc::vec::Vec;
 use core::fmt;
+use nitori_bytes::AsBuf;
 use snafu::Snafu;
 
 /// The largest magnitude of an integer: fifteen nines (§3.3.1).
@@ -158,7 +159,7 @@ pub(crate) enum Number {
 }
 
 /// Parses an integer or a decimal (§4.2.4); the parser is at `-` or a digit.
-pub(crate) fn parse_number(parser: &mut Parser) -> Result<Number, SyntaxError> {
+pub(crate) fn parse_number(parser: &mut Parser<'_, impl AsBuf>) -> Result<Number, SyntaxError> {
     let negative = parser.peek() == Some(b'-');
     if negative {
         parser.advance();

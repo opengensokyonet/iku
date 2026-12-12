@@ -4,9 +4,10 @@ use alloc::string::ToString;
 use core::error::Error;
 
 fn parse(input: &'static [u8]) -> (Result<Key, SyntaxError>, Bytes) {
-    let mut parser = Parser::new(Bytes::from_static(input));
+    let input_bytes = Bytes::from_static(input);
+    let mut parser = Parser::new(&input_bytes);
     let key = Key::parse(&mut parser);
-    (key, Bytes::copy_from_slice(parser.rest()))
+    (key, parser.into_rest())
 }
 
 #[test]
@@ -151,7 +152,8 @@ fn parse_rejects_a_bad_start() {
 
 #[test]
 fn parse_reports_the_index_of_a_later_start() {
-    let mut parser = Parser::new(Bytes::from_static(b"ab;C"));
+    let input_bytes = Bytes::from_static(b"ab;C");
+    let mut parser = Parser::new(&input_bytes);
     parser.skip(3);
     assert_eq!(
         Key::parse(&mut parser),

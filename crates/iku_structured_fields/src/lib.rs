@@ -17,6 +17,10 @@
 //!   combined (§4.2); [`List::members`] and [`Dictionary::entries`] give the
 //!   members one at a time without combining. Parsing is strict: on any
 //!   error the recipient ignores the whole field (§2.2).
+//!   Both plain and indexed lines can be read. The parser reads each value
+//!   across chunk boundaries without first joining the whole line. Byte
+//!   offsets in errors are relative to that line. When a result needs to
+//!   retain a byte range, the cursor decides whether to share or copy it.
 //! - Writing: `to_field_value` cannot fail, since the values were checked
 //!   when they were constructed.
 //!

@@ -46,7 +46,8 @@ fn next(
     parser_position: usize,
     after_member: &mut bool,
 ) -> (Result<Option<ListMember>, SyntaxError>, usize) {
-    let mut parser = Parser::new(Bytes::from_static(input.as_bytes()));
+    let input_bytes = Bytes::from_static(input.as_bytes());
+    let mut parser = Parser::new(&input_bytes);
     parser.skip(parser_position);
     let result = next_member(&mut parser, after_member, ListMember::parse);
     (result, parser.index())
@@ -151,7 +152,7 @@ fn other_fields_are_ignored() {
 
 #[test]
 fn no_line_gives_no_members() {
-    assert!(members(&FieldSection::new()).is_empty());
+    assert!(members(&<FieldSection>::new()).is_empty());
 }
 
 #[test]

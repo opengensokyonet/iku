@@ -2,8 +2,9 @@
 
 use crate::syntax::{self, InvalidStringEscapeSnafu, Parser, SyntaxError, UnclosedStringSnafu};
 use alloc::vec::Vec;
-use bytes::Bytes;
+use bytes::{BufMut, Bytes};
 use core::fmt;
+use nitori_bytes::AsBuf;
 use snafu::Snafu;
 
 /// A string of visible ASCII characters and spaces (RFC 9651 §3.3.3).
@@ -48,9 +49,9 @@ impl String {
         self.0
     }
 
-    /// Parses a string (§4.2.5); the parser is at `"`. Bytes without escapes
-    /// are not copied.
-    pub(crate) fn parse(parser: &mut Parser) -> Result<Self, SyntaxError> {
+    /// Parses a string (§4.2.5); the parser is at `"`. Without escapes,
+    /// the input cursor can share the original character range.
+    pub(crate) fn parse(parser: &mut Parser<'_, impl AsBuf>) -> Result<Self, SyntaxError> {
         let open = parser.index();
         parser.advance();
         let start = parser.index();
@@ -65,7 +66,7 @@ impl String {
                 b'"' => {
                     return Ok(Self(match unescaped {
                         Some(characters) => Bytes::from(characters),
-                        None => parser.slice_from(start).slice(..index - start),
+                        None => parser.bytes(start..index),
                     }));
                 }
                 b'\\' => {
@@ -81,7 +82,11 @@ impl String {
                         }
                     };
                     unescaped
-                        .get_or_insert_with(|| parser.slice_from(start)[..index - start].to_vec())
+                        .get_or_insert_with(|| {
+                            let mut prefix = Vec::with_capacity(index - start);
+                            prefix.put(parser.range(start..index));
+                            prefix
+                        })
                         .push(escaped);
                 }
                 byte if is_string_character(byte) => {

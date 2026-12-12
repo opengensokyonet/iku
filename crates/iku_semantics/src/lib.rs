@@ -9,9 +9,8 @@
 //! and pseudo-header fields in HTTP/2 and HTTP/3, the request line of
 //! HTTP/1.1) are checked by that version before it constructs these values.
 //!
-//! Besides RFC 9110, the package holds the semantics of extensions that more
-//! than one version defines; today that is the protocol of an extended
-//! CONNECT, which RFC 8441 defines for HTTP/2 and RFC 9220 for HTTP/3.
+//! The `iku_semantics_extended_connect` package supplies the extended CONNECT
+//! request form. Its protocol token is also used for HTTP Upgrade (§7.8).
 //!
 //! - [`token`]: tokens ([`token::Token`], RFC 9110 §5.6.2), which methods and
 //!   field names are made of.

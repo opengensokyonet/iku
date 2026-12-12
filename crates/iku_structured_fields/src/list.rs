@@ -6,7 +6,8 @@ use crate::lines::{FieldLinesError, LineMembers, next_member};
 use crate::syntax::{Parser, SyntaxError};
 use alloc::vec::Vec;
 use bytes::Bytes;
-use iku_semantics::field::{FieldName, FieldSection, FieldValue};
+use iku_semantics::field::{Field, FieldName, FieldSection, FieldValue};
+use nitori_bytes::AsBuf;
 
 /// A member of a list or a dictionary: an item or an inner list (RFC 9651
 /// §3.1, §3.2).
@@ -20,7 +21,7 @@ pub enum ListMember {
 
 impl ListMember {
     /// Parses an item or an inner list (§4.2.1.1).
-    pub(crate) fn parse(parser: &mut Parser) -> Result<Self, SyntaxError> {
+    pub(crate) fn parse(parser: &mut Parser<'_, impl AsBuf>) -> Result<Self, SyntaxError> {
         if parser.peek() == Some(b'(') {
             InnerList::parse(parser).map(Self::InnerList)
         } else {
@@ -93,8 +94,8 @@ impl List {
     /// [`List::from_fields`] does that.
     ///
     /// A member split over two lines fails to parse, which §4.2 allows.
-    pub fn members<'a>(
-        fields: &'a FieldSection,
+    pub fn members<'a, L: Field>(
+        fields: &'a FieldSection<L>,
         name: &'a FieldName,
     ) -> impl Iterator<Item = Result<ListMember, FieldLinesError>> + 'a {
         LineMembers::new(fields.get_all(name), ListMember::parse)
@@ -106,8 +107,8 @@ impl List {
     ///
     /// [`FieldLinesError`] if the lines are not a list. The recipient ignores
     /// the field (§2.2).
-    pub fn from_fields(
-        fields: &FieldSection,
+    pub fn from_fields<L: Field>(
+        fields: &FieldSection<L>,
         name: &FieldName,
     ) -> Result<Option<Self>, FieldLinesError> {
         if !fields.contains(name) {
@@ -123,8 +124,8 @@ impl List {
     /// # Errors
     ///
     /// [`SyntaxError`] if `value` is not a list.
-    pub fn from_field_value(value: &FieldValue) -> Result<Self, SyntaxError> {
-        let mut parser = Parser::new(value.clone().into_bytes());
+    pub fn from_field_value<D: AsBuf>(value: &FieldValue<D>) -> Result<Self, SyntaxError> {
+        let mut parser = Parser::new(value);
         let mut after_member = false;
         let mut members = Vec::new();
         while let Some(member) = next_member(&mut parser, &mut after_member, ListMember::parse)? {

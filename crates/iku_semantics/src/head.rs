@@ -1,167 +1,161 @@
-//! Request and response heads: control data and the header section (RFC
-//! 9110 §6).
+//! Request and response heads (RFC 9110 §6).
+//!
+//! Each head contains checked control data and an ordered field section.
+//! The selected HTTP parts determine the control data, including which
+//! request targets can occur. A head does not include content or trailers.
 
-use crate::field::FieldSection;
+mod http;
+mod plain;
+mod sum;
+
+pub use http::{HttpRequestControl, HttpRequests, RequestControlError};
+pub use plain::{IntoPlain, PlainHeadError};
+
+use crate::field::{Field, FieldSection};
 use crate::method::Method;
-use crate::protocol::Protocol;
 use crate::status::StatusCode;
-use crate::target::RequestTarget;
-use snafu::Snafu;
+use core::fmt;
 
-/// The head of a request: its method, its target, the protocol of an
-/// extended CONNECT, and its header section; not its content or trailers.
-///
-/// Construction checks that the method and the target agree (RFC 9110
-/// §7.1): the authority form only with CONNECT, `*` only with OPTIONS, and a
-/// CONNECT without a protocol only with the authority form, which has a port
-/// (§9.3.6: there is no default port). A
-/// protocol makes the request an extended CONNECT, whose target is a full
-/// URI ([RFC 8441] §4, [RFC 9220]).
-///
-/// [RFC 8441]: https://www.rfc-editor.org/rfc/rfc8441.html
-/// [RFC 9220]: https://www.rfc-editor.org/rfc/rfc9220.html
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RequestHead {
-    method: Method,
-    target: RequestTarget,
-    protocol: Option<Protocol>,
-    fields: FieldSection,
+/// The control data and field line types selected for a pair of HTTP heads.
+pub trait HeadTypes {
+    /// The control data of a request.
+    type RequestControl: RequestControl;
+    /// The control data of a response.
+    type ResponseControl: ResponseControl;
+    /// One ordinary field line, with its name and value storage.
+    type FieldLine: Field;
 }
 
-impl RequestHead {
-    /// Puts a request head together.
-    ///
-    /// # Errors
-    ///
-    /// [`RequestHeadError`] for the rule that the method, the target and the
-    /// protocol break.
-    pub fn new(
-        method: Method,
-        target: RequestTarget,
-        protocol: Option<Protocol>,
-        fields: FieldSection,
-    ) -> Result<Self, RequestHeadError> {
-        let connect = method == Method::CONNECT;
-        match (&target, &protocol) {
-            (RequestTarget::Authority(_), _) if !connect => {
-                return AuthorityFormWithoutConnectSnafu.fail();
-            }
-            (RequestTarget::Authority(_), Some(_)) => return ProtocolWithoutUriSnafu.fail(),
-            (RequestTarget::Authority(authority), None) if authority.port().is_none() => {
-                return ConnectWithoutPortSnafu.fail();
-            }
-            (RequestTarget::Asterisk(_), _) if method != Method::OPTIONS => {
-                return AsteriskWithoutOptionsSnafu.fail();
-            }
-            (RequestTarget::Asterisk(_), Some(_)) => return ProtocolWithoutConnectSnafu.fail(),
-            (RequestTarget::Uri(_), Some(_)) if !connect => {
-                return ProtocolWithoutConnectSnafu.fail();
-            }
-            (RequestTarget::Uri(_), None) if connect => {
-                return ConnectWithoutAuthorityFormSnafu.fail();
-            }
-            _ => {}
-        }
-        Ok(Self {
-            method,
-            target,
-            protocol,
-            fields,
-        })
-    }
+/// Head types with compression metadata and their corresponding plain types.
+pub trait IndexedHeadTypes: HeadTypes {
+    /// The same HTTP parts and storage without indexing policies.
+    type Plain: HeadTypes;
+}
 
-    /// The method.
+/// The method and target of a request, including extension-defined forms.
+pub trait RequestControl {
+    /// A borrowed view of the target, selected by the active request form.
+    type Target<'a>
+    where
+        Self: 'a;
+
+    /// The request method.
+    fn method(&self) -> &Method;
+
+    /// The request target.
+    fn target(&self) -> Self::Target<'_>;
+}
+
+/// The control data of a response.
+pub trait ResponseControl {
+    /// The response status code.
+    fn status(&self) -> StatusCode;
+}
+
+impl ResponseControl for StatusCode {
+    fn status(&self) -> StatusCode {
+        *self
+    }
+}
+
+/// A request's control data and ordinary header fields.
+pub struct RequestHead<T: HeadTypes> {
+    /// The checked control data of the active request form.
+    pub control: T::RequestControl,
+    /// The header section, excluding pseudo-header fields.
+    pub fields: FieldSection<T::FieldLine>,
+}
+
+/// A response's control data and ordinary header fields.
+pub struct ResponseHead<T: HeadTypes> {
+    /// The response control data.
+    pub control: T::ResponseControl,
+    /// The header section, excluding pseudo-header fields.
+    pub fields: FieldSection<T::FieldLine>,
+}
+
+impl<T: HeadTypes> RequestHead<T> {
+    /// The method of the active request form.
     pub fn method(&self) -> &Method {
-        &self.method
+        self.control.method()
     }
 
-    /// The target.
-    pub fn target(&self) -> &RequestTarget {
-        &self.target
-    }
-
-    /// The protocol of an extended CONNECT.
-    pub fn protocol(&self) -> Option<&Protocol> {
-        self.protocol.as_ref()
-    }
-
-    /// The header section.
-    pub fn fields(&self) -> &FieldSection {
-        &self.fields
-    }
-
-    /// The header section, to change.
-    pub fn fields_mut(&mut self) -> &mut FieldSection {
-        &mut self.fields
-    }
-
-    /// The parts, taken apart.
-    pub fn into_parts(self) -> (Method, RequestTarget, Option<Protocol>, FieldSection) {
-        (self.method, self.target, self.protocol, self.fields)
+    /// The target of the active request form.
+    pub fn target(&self) -> <T::RequestControl as RequestControl>::Target<'_> {
+        self.control.target()
     }
 }
 
-/// The method, the target and the protocol of a request do not agree.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Snafu)]
-#[snafu(visibility(pub(crate)))]
-pub enum RequestHeadError {
-    /// The authority form is only for CONNECT (RFC 9110 §7.1).
-    #[snafu(display("the authority form is used with a method other than CONNECT"))]
-    AuthorityFormWithoutConnect,
-    /// `*` is only for OPTIONS (§7.1).
-    #[snafu(display("the asterisk form is used with a method other than OPTIONS"))]
-    AsteriskWithoutOptions,
-    /// A protocol is only for CONNECT (RFC 8441 §4).
-    #[snafu(display("a protocol is given with a method other than CONNECT"))]
-    ProtocolWithoutConnect,
-    /// An extended CONNECT targets a full URI, not the authority form (RFC
-    /// 8441 §4).
-    #[snafu(display("an extended CONNECT targets the authority form"))]
-    ProtocolWithoutUri,
-    /// A CONNECT without a protocol targets the authority form only (RFC 9110
-    /// §9.3.6).
-    #[snafu(display("a CONNECT without a protocol targets a URI"))]
-    ConnectWithoutAuthorityForm,
-    /// The target of a CONNECT has no port, or an empty one: there is no
-    /// default port (RFC 9110 §9.3.6).
-    #[snafu(display("the target of a CONNECT has no port"))]
-    ConnectWithoutPort,
-}
-
-/// The head of a response: its status code and its header section; not its
-/// content or trailers.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ResponseHead {
-    status: StatusCode,
-    fields: FieldSection,
-}
-
-impl ResponseHead {
-    /// Puts a response head together.
-    pub const fn new(status: StatusCode, fields: FieldSection) -> Self {
-        Self { status, fields }
-    }
-
-    /// The status code.
-    pub const fn status(&self) -> StatusCode {
-        self.status
-    }
-
-    /// The header section.
-    pub fn fields(&self) -> &FieldSection {
-        &self.fields
-    }
-
-    /// The header section, to change.
-    pub fn fields_mut(&mut self) -> &mut FieldSection {
-        &mut self.fields
-    }
-
-    /// The parts, taken apart.
-    pub fn into_parts(self) -> (StatusCode, FieldSection) {
-        (self.status, self.fields)
+impl<T: HeadTypes> ResponseHead<T> {
+    /// The response status code.
+    pub fn status(&self) -> StatusCode {
+        self.control.status()
     }
 }
+
+// The bounds concern the stored values only. The type that selects them
+// need not be cloneable, comparable or even inhabited.
+macro_rules! head {
+    ($head:ident, $control:ident) => {
+        impl<T: HeadTypes> $head<T> {
+            /// The header section.
+            pub fn fields(&self) -> &FieldSection<T::FieldLine> {
+                &self.fields
+            }
+
+            /// The header section, to change.
+            pub fn fields_mut(&mut self) -> &mut FieldSection<T::FieldLine> {
+                &mut self.fields
+            }
+        }
+
+        impl<T: HeadTypes> Clone for $head<T>
+        where
+            T::$control: Clone,
+            T::FieldLine: Clone,
+        {
+            fn clone(&self) -> Self {
+                Self {
+                    control: self.control.clone(),
+                    fields: self.fields.clone(),
+                }
+            }
+        }
+
+        impl<T: HeadTypes> fmt::Debug for $head<T>
+        where
+            T::$control: fmt::Debug,
+            T::FieldLine: fmt::Debug,
+        {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.debug_struct(stringify!($head))
+                    .field("control", &self.control)
+                    .field("fields", &self.fields)
+                    .finish()
+            }
+        }
+
+        impl<T: HeadTypes> PartialEq for $head<T>
+        where
+            T::$control: PartialEq,
+            T::FieldLine: PartialEq,
+        {
+            fn eq(&self, other: &Self) -> bool {
+                self.control == other.control && self.fields == other.fields
+            }
+        }
+
+        impl<T: HeadTypes> Eq for $head<T>
+        where
+            T::$control: Eq,
+            T::FieldLine: Eq,
+        {
+        }
+    };
+}
+
+head!(RequestHead, RequestControl);
+head!(ResponseHead, ResponseControl);
 
 #[cfg(test)]
 mod tests;

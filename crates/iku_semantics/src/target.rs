@@ -1,5 +1,12 @@
 //! Request targets (RFC 9110 §7.1).
 
+mod view;
+
+pub use view::{
+    AsteriskTargetRef, HttpTargetRef, IndexedAsteriskTargetRef, IndexedHttpTargetRef,
+    IndexedTargetUriRef, TargetUriRef,
+};
+
 use iku_uri::{Authority, PathAndQuery, Scheme};
 use snafu::Snafu;
 

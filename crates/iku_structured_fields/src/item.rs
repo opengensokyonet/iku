@@ -5,7 +5,8 @@ use crate::parameters::Parameters;
 use crate::syntax::{Parser, SyntaxError, TrailingCharactersSnafu};
 use alloc::vec::Vec;
 use bytes::Bytes;
-use iku_semantics::field::{FieldName, FieldSection, FieldValue};
+use iku_semantics::field::{Field, FieldName, FieldSection, FieldValue};
+use nitori_bytes::AsBuf;
 use snafu::{ResultExt, Snafu};
 
 /// An item: a bare item with parameters (RFC 9651 §3.3). A field whose value
@@ -51,8 +52,8 @@ impl Item {
     ///
     /// [`SyntaxError`] if `value` is not one item. The recipient ignores the
     /// field (§2.2).
-    pub fn from_field_value(value: &FieldValue) -> Result<Self, SyntaxError> {
-        let mut parser = Parser::new(value.clone().into_bytes());
+    pub fn from_field_value<D: AsBuf>(value: &FieldValue<D>) -> Result<Self, SyntaxError> {
+        let mut parser = Parser::new(value);
         parser.skip_sp();
         let item = Self::parse(&mut parser)?;
         parser.skip_sp();
@@ -72,8 +73,8 @@ impl Item {
     ///
     /// [`ItemFieldError`] if there are several lines or the line is not one
     /// item. The recipient ignores the field (§2.2).
-    pub fn from_fields(
-        fields: &FieldSection,
+    pub fn from_fields<L: Field>(
+        fields: &FieldSection<L>,
         name: &FieldName,
     ) -> Result<Option<Self>, ItemFieldError> {
         let mut lines = fields.get_all(name);
@@ -96,7 +97,7 @@ impl Item {
     }
 
     /// Parses an item (§4.2.3).
-    pub(crate) fn parse(parser: &mut Parser) -> Result<Self, SyntaxError> {
+    pub(crate) fn parse(parser: &mut Parser<'_, impl AsBuf>) -> Result<Self, SyntaxError> {
         let bare_item = BareItem::parse(parser)?;
         let parameters = Parameters::parse(parser)?;
         Ok(Self::with_parameters(bare_item, parameters))

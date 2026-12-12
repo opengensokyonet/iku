@@ -223,7 +223,7 @@ fn serializes_inner_lists_and_tokens() {
 #[test]
 fn from_fields_without_the_field_is_none() {
     assert_eq!(
-        Dictionary::from_fields(&FieldSection::new(), &name()),
+        Dictionary::from_fields(&<FieldSection>::new(), &name()),
         Ok(None)
     );
     let mut fields = FieldSection::new();
@@ -323,7 +323,7 @@ fn entries_of_one_empty_line_are_none() {
 
 #[test]
 fn entries_of_a_missing_field_are_none() {
-    let fields = FieldSection::new();
+    let fields: FieldSection = FieldSection::new();
     let name = name();
     assert_eq!(Dictionary::entries(&fields, &name).count(), 0);
 }

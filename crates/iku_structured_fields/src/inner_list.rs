@@ -4,6 +4,7 @@ use crate::item::Item;
 use crate::parameters::Parameters;
 use crate::syntax::{ExpectedInnerListDelimiterSnafu, Parser, SyntaxError, UnclosedInnerListSnafu};
 use alloc::vec::Vec;
+use nitori_bytes::AsBuf;
 
 /// An inner list: items in parentheses, with parameters of its own (RFC 9651
 /// §3.1.1).
@@ -40,7 +41,7 @@ impl InnerList {
     }
 
     /// Parses an inner list (§4.2.1.2); the parser is at `(`.
-    pub(crate) fn parse(parser: &mut Parser) -> Result<Self, SyntaxError> {
+    pub(crate) fn parse(parser: &mut Parser<'_, impl AsBuf>) -> Result<Self, SyntaxError> {
         let open = parser.index();
         parser.advance();
         let mut items = Vec::new();

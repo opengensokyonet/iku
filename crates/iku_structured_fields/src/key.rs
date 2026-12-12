@@ -4,6 +4,7 @@ use crate::syntax::{self, Parser, SyntaxError};
 use alloc::vec::Vec;
 use bytes::Bytes;
 use core::fmt;
+use nitori_bytes::AsBuf;
 use snafu::Snafu;
 
 /// The key of a dictionary member or a parameter (RFC 9651 §3.1.2, §3.2): a
@@ -59,13 +60,13 @@ impl Key {
     }
 
     /// Parses a key (§4.2.3.3).
-    pub(crate) fn parse(parser: &mut Parser) -> Result<Self, SyntaxError> {
+    pub(crate) fn parse(parser: &mut Parser<'_, impl AsBuf>) -> Result<Self, SyntaxError> {
         let start = parser.index();
         if !parser.peek().is_some_and(is_key_start) {
             return syntax::InvalidKeyStartSnafu { index: start }.fail();
         }
         parser.advance_while(is_key_character);
-        Ok(Self(parser.slice_from(start)))
+        Ok(Self(parser.bytes(start..parser.index())))
     }
 
     pub(crate) fn serialize(&self, out: &mut Vec<u8>) {

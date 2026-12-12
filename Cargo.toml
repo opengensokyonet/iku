@@ -2,6 +2,7 @@
 members = [
     "crates/iku_capsule",
     "crates/iku_semantics",
+    "crates/iku_semantics_extended_connect",
     "crates/iku_structured_fields",
     "crates/iku_uri",
 ]
@@ -14,7 +15,8 @@ publish = false
 license = "Apache-2.0 OR MIT"
 
 [workspace.dependencies]
-nitori_bytes = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "10e5727604a70e59a7f5a6785fd7cf944a0c866f", default-features = false }
+nitori_bytes = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "9fe0d8068e7571e2ddc77877c113772503abaff9", default-features = false }
+nitori_hetero = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "d33b72af6adc3d0e55616aa09ef3b7d5d35aac71", default-features = false }
 iku_semantics = { path = "crates/iku_semantics" }
 iku_structured_fields = { path = "crates/iku_structured_fields" }
 iku_uri = { path = "crates/iku_uri" }

@@ -102,3 +102,101 @@ fn asterisk_target_rejects_http_and_https_without_an_authority() {
         Err(MissingAuthorityError)
     );
 }
+
+#[test]
+fn uri_view_borrows_each_component_from_the_source() {
+    use core::ptr;
+    let uri = TargetUri::new(Scheme::HTTPS, Some(authority("h")), path("/a?b")).unwrap();
+    let view = TargetUriRef::from(&uri);
+    assert!(ptr::eq(view.scheme, uri.scheme()));
+    assert!(ptr::eq(view.authority.unwrap(), uri.authority().unwrap()));
+    assert!(ptr::eq(view.path_and_query, uri.path_and_query()));
+    let no_authority =
+        TargetUri::new(Scheme::from_static("other").unwrap(), None, path("/a")).unwrap();
+    assert!(TargetUriRef::from(&no_authority).authority.is_none());
+}
+
+#[test]
+fn http_views_preserve_asterisk_and_authority_forms() {
+    use nitori_hetero::sum::get;
+    let asterisk =
+        RequestTarget::Asterisk(AsteriskTarget::new(Scheme::HTTPS, Some(authority("h"))).unwrap());
+    let view = HttpTargetRef::from(&asterisk);
+    let target = get::<AsteriskTargetRef<'_>, _, _>(&view).unwrap();
+    assert_eq!(target.scheme, &Scheme::HTTPS);
+    assert_eq!(target.authority, Some(&authority("h")));
+    let connect = RequestTarget::Authority(authority("h:443"));
+    let view = HttpTargetRef::from(&connect);
+    assert_eq!(
+        get::<&Authority, _, _>(&view).copied(),
+        Some(&authority("h:443"))
+    );
+}
+
+#[test]
+fn indexed_uri_view_borrows_each_policy_and_projects_the_original_values() {
+    use crate::field::{FieldIndexing, WithIndexing};
+    use crate::head::IntoPlain;
+    use core::ptr;
+    use nitori_hetero::sum::{get, inject};
+
+    let scheme = WithIndexing {
+        value: Scheme::HTTPS,
+        indexing: FieldIndexing::Allow,
+    };
+    let host = WithIndexing {
+        value: authority("h"),
+        indexing: FieldIndexing::NoInsert,
+    };
+    let path = WithIndexing {
+        value: path("/a?b"),
+        indexing: FieldIndexing::Never,
+    };
+    let view = IndexedTargetUriRef {
+        scheme: &scheme,
+        authority: Some(&host),
+        path_and_query: &path,
+    };
+    assert_eq!(view.scheme.indexing, FieldIndexing::Allow);
+    assert_eq!(view.authority.unwrap().indexing, FieldIndexing::NoInsert);
+    assert_eq!(view.path_and_query.indexing, FieldIndexing::Never);
+    let indexed: IndexedHttpTargetRef<'_> = inject(view);
+    let plain: HttpTargetRef<'_> = indexed.into_plain();
+    let projected = get::<TargetUriRef<'_>, _, _>(&plain).unwrap();
+    assert!(ptr::eq(projected.scheme, &scheme.value));
+    assert!(ptr::eq(projected.authority.unwrap(), &host.value));
+    assert!(ptr::eq(projected.path_and_query, &path.value));
+}
+
+#[test]
+fn indexed_fixed_targets_only_borrow_their_own_components() {
+    use crate::field::{FieldIndexing, WithIndexing};
+    use crate::head::IntoPlain;
+    use nitori_hetero::sum::{get, inject};
+
+    let host = WithIndexing {
+        value: authority("h:443"),
+        indexing: FieldIndexing::Never,
+    };
+    let connect: IndexedHttpTargetRef<'_> = inject(&host);
+    let plain: HttpTargetRef<'_> = connect.into_plain();
+    assert!(core::ptr::eq(
+        *get::<&Authority, _, _>(&plain).unwrap(),
+        &host.value
+    ));
+
+    let scheme = WithIndexing {
+        value: Scheme::from_static("other").unwrap(),
+        indexing: FieldIndexing::Allow,
+    };
+    let path_indexing = FieldIndexing::NoInsert;
+    let asterisk = IndexedAsteriskTargetRef {
+        scheme: &scheme,
+        authority: None,
+        path_indexing: &path_indexing,
+    };
+    assert!(core::ptr::eq(asterisk.path_indexing, &path_indexing));
+    let plain = asterisk.into_plain();
+    assert!(core::ptr::eq(plain.scheme, &scheme.value));
+    assert_eq!(plain.authority, None);
+}

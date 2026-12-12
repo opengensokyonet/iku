@@ -4,9 +4,10 @@ use alloc::string::String;
 use bytes::Bytes;
 
 fn parse(input: &'static str) -> (Result<InnerList, SyntaxError>, Bytes) {
-    let mut parser = Parser::new(Bytes::from_static(input.as_bytes()));
+    let input_bytes = Bytes::from_static(input.as_bytes());
+    let mut parser = Parser::new(&input_bytes);
     let result = InnerList::parse(&mut parser);
-    (result, Bytes::copy_from_slice(parser.rest()))
+    (result, parser.into_rest())
 }
 
 fn ok(input: &'static str) -> InnerList {
@@ -123,7 +124,8 @@ fn unclosed_list_reports_the_opening_parenthesis() {
 
 #[test]
 fn unclosed_list_index_counts_from_the_line_start() {
-    let mut parser = Parser::new(Bytes::from_static(b"x, (a"));
+    let input_bytes = Bytes::from_static(b"x, (a");
+    let mut parser = Parser::new(&input_bytes);
     parser.skip(3);
     assert_eq!(
         InnerList::parse(&mut parser),

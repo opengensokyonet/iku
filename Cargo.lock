@@ -58,7 +58,17 @@ dependencies = [
  "bytes",
  "iku_uri",
  "nitori_bytes",
+ "nitori_hetero",
  "snafu",
+]
+
+[[package]]
+name = "iku_semantics_extended_connect"
+version = "0.0.0"
+dependencies = [
+ "iku_semantics",
+ "iku_uri",
+ "nitori_hetero",
 ]
 
 [[package]]
@@ -67,6 +77,7 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "iku_semantics",
+ "nitori_bytes",
  "serde_json",
  "snafu",
 ]
@@ -94,7 +105,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "nitori_bytes"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=10e5727604a70e59a7f5a6785fd7cf944a0c866f#10e5727604a70e59a7f5a6785fd7cf944a0c866f"
+source = "git+https://github.com/opengensokyonet/nitori?rev=9fe0d8068e7571e2ddc77877c113772503abaff9#9fe0d8068e7571e2ddc77877c113772503abaff9"
 dependencies = [
  "bytes",
 ]
@@ -133,6 +144,11 @@ dependencies = [
  "pin-project-lite",
  "snafu",
 ]
+
+[[package]]
+name = "nitori_hetero"
+version = "0.0.0"
+source = "git+https://github.com/opengensokyonet/nitori?rev=d33b72af6adc3d0e55616aa09ef3b7d5d35aac71#d33b72af6adc3d0e55616aa09ef3b7d5d35aac71"
 
 [[package]]
 name = "nitori_io"

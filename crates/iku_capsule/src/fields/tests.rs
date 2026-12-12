@@ -68,7 +68,7 @@ fn false_is_not_in_use() {
 
 #[test]
 fn missing_field_is_not_in_use() {
-    assert!(!uses_capsule_protocol(&FieldSection::new()));
+    assert!(!uses_capsule_protocol(&<FieldSection>::new()));
     assert!(!uses_capsule_protocol(&section(&[("other", "?1")])));
 }
 
@@ -99,7 +99,7 @@ fn unparsable_is_not_in_use() {
 
 #[test]
 fn no_forbidden_fields_is_ok() {
-    assert_eq!(check_capsule_message_fields(&FieldSection::new()), Ok(()));
+    assert_eq!(check_capsule_message_fields(&<FieldSection>::new()), Ok(()));
     assert_eq!(
         check_capsule_message_fields(&section(&[
             ("capsule-protocol", "?1"),
@@ -182,7 +182,13 @@ fn error_display() {
     );
 }
 
-fn response(status: u16, lines: &[&'static str]) -> ResponseHead {
+enum TestHeads {}
+impl HeadTypes for TestHeads {
+    type RequestControl = iku_semantics::head::HttpRequestControl;
+    type ResponseControl = StatusCode;
+    type FieldLine = FieldLine;
+}
+fn response(status: u16, lines: &[&'static str]) -> ResponseHead<TestHeads> {
     let mut fields = FieldSection::new();
     for line in lines {
         fields.append(FieldLine::with_default_indexing(
@@ -190,7 +196,10 @@ fn response(status: u16, lines: &[&'static str]) -> ResponseHead {
             value(line),
         ));
     }
-    ResponseHead::new(StatusCode::new(status).unwrap(), fields)
+    ResponseHead {
+        control: StatusCode::new(status).unwrap(),
+        fields,
+    }
 }
 
 #[test]
@@ -240,4 +249,40 @@ fn response_204_205_206_with_true_is_malformed() {
             Ok(false)
         );
     }
+}
+
+#[test]
+fn plain_segmented_fields_keep_the_status_check() {
+    use bytes::{Buf, buf::Chain};
+    use iku_semantics::field::{FieldLineWithoutIndexing, PlainFieldLine};
+
+    enum Plain {}
+    impl HeadTypes for Plain {
+        type RequestControl = iku_semantics::head::HttpRequestControl;
+        type ResponseControl = StatusCode;
+        type FieldLine = FieldLineWithoutIndexing<Chain<&'static [u8], &'static [u8]>>;
+    }
+
+    let mut head = ResponseHead::<Plain> {
+        control: StatusCode::new(200).unwrap(),
+        fields: FieldSection::new(),
+    };
+    head.fields.append(FieldLineWithoutIndexing::new(
+        FieldName::from_lowercase(b"capsule-".as_slice().chain(b"protocol".as_slice())).unwrap(),
+        FieldValue::new(b"?".as_slice().chain(b"1".as_slice())).unwrap(),
+    ));
+    assert_eq!(response_uses_capsule_protocol(&head), Ok(true));
+    head.control = StatusCode::new(204).unwrap();
+    assert_eq!(
+        response_uses_capsule_protocol(&head).unwrap_err().status(),
+        head.control
+    );
+    head.fields.append(FieldLineWithoutIndexing::new(
+        FieldName::from_lowercase(b"content-".as_slice().chain(b"length".as_slice())).unwrap(),
+        FieldValue::new(b"".as_slice().chain(b"0".as_slice())).unwrap(),
+    ));
+    assert_eq!(
+        check_capsule_message_fields(&head.fields),
+        Err(CapsuleMessageFieldError::ContentLength)
+    );
 }

@@ -3,9 +3,10 @@ use alloc::string::ToString;
 use bytes::Bytes;
 
 fn parse(text: &'static str) -> (Result<Number, SyntaxError>, Bytes) {
-    let mut parser = Parser::new(Bytes::from_static(text.as_bytes()));
+    let input_bytes = Bytes::from_static(text.as_bytes());
+    let mut parser = Parser::new(&input_bytes);
     let result = parse_number(&mut parser);
-    (result, Bytes::copy_from_slice(parser.rest()))
+    (result, parser.into_rest())
 }
 
 fn integer(text: &'static str) -> i64 {
@@ -249,7 +250,8 @@ fn decimal_serializes_without_trailing_zeros() {
 #[test]
 fn decimal_round_trips_through_the_parser() {
     for text in ["0.0", "1.5", "-0.001", "999999999999.999", "12.34"] {
-        let mut parser = Parser::new(Bytes::copy_from_slice(text.as_bytes()));
+        let input_bytes = Bytes::copy_from_slice(text.as_bytes());
+        let mut parser = Parser::new(&input_bytes);
         let Ok(Number::Decimal(decimal)) = parse_number(&mut parser) else {
             panic!("{text}");
         };

@@ -1,6 +1,7 @@
 //! Base64 (RFC 4648 §4), as byte sequences use it (RFC 9651 §3.3.5).
 
 use alloc::vec::Vec;
+use bytes::Buf;
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -34,43 +35,37 @@ pub(crate) fn encode(input: &[u8], out: &mut Vec<u8>) {
 
 /// Decodes `input`. Missing `=` padding and non-zero pad bits are accepted
 /// (RFC 9651 §4.2.7).
-pub(crate) fn decode(input: &[u8]) -> Result<Vec<u8>, DecodeError> {
-    let digits = input
-        .iter()
-        .position(|&byte| byte == b'=')
-        .unwrap_or(input.len());
-    let mut values = Vec::with_capacity(digits);
-    for (index, &byte) in input[..digits].iter().enumerate() {
-        values.push(digit_value(byte).ok_or(DecodeError::InvalidCharacter(index))?);
-    }
-    let needed = (4 - digits % 4) % 4;
-    for (offset, &byte) in input[digits..].iter().enumerate() {
-        let index = digits + offset;
-        if byte != b'=' {
-            return Err(match digit_value(byte) {
-                Some(_) => DecodeError::MisplacedPadding(digits),
-                None => DecodeError::InvalidCharacter(index),
-            });
+pub(crate) fn decode(mut input: impl Buf) -> Result<Vec<u8>, DecodeError> {
+    let mut out = Vec::new();
+    // At most seven unconsumed bits plus the next six-bit digit.
+    let mut bits = 0u16;
+    let mut width = 0;
+    let mut digits = 0;
+    for index in 0..input.remaining() {
+        let byte = input.get_u8();
+        if byte == b'=' {
+            let needed = (4 - digits % 4) % 4;
+            if index - digits >= needed {
+                return Err(DecodeError::MisplacedPadding(index));
+            }
+            continue;
         }
-        if offset >= needed {
-            return Err(DecodeError::MisplacedPadding(index));
+        // An invalid byte after padding is reported at that byte. A valid
+        // digit after padding instead points back to the first '='.
+        let digit = digit_value(byte).ok_or(DecodeError::InvalidCharacter(index))?;
+        if index != digits {
+            return Err(DecodeError::MisplacedPadding(digits));
+        }
+        digits += 1;
+        bits = (bits << 6) | u16::from(digit);
+        width += 6;
+        if width >= 8 {
+            width -= 8;
+            out.push((bits >> width) as u8);
         }
     }
     if digits % 4 == 1 {
         return Err(DecodeError::InvalidLength);
-    }
-    let mut out = Vec::with_capacity(digits * 3 / 4);
-    for group in values.chunks(4) {
-        let bits = group
-            .iter()
-            .enumerate()
-            .fold(0u32, |bits, (index, &value)| {
-                bits | (u32::from(value) << (18 - 6 * index))
-            });
-        // A group of n digits holds n - 1 whole bytes; the rest are pad bits.
-        for index in 0..group.len() - 1 {
-            out.push((bits >> (16 - 8 * index)) as u8);
-        }
     }
     Ok(out)
 }

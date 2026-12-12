@@ -1,77 +1,96 @@
 //! The cursor that the parsers share (RFC 9651 §4.2), and the syntax errors
 //! they report.
 
-use bytes::Bytes;
+use bytes::{Buf, Bytes};
+use core::ops::Range;
+use nitori_bytes::AsBuf;
 use snafu::Snafu;
 
-/// A position in the bytes of one field line.
-pub(crate) struct Parser {
-    bytes: Bytes,
-    index: usize,
+/// Two forward-only cursors over one field line. The scanner locates syntax
+/// boundaries. The other cursor extracts the non-overlapping ranges that
+/// need to be retained or decoded, without rescanning the line from its start.
+pub(crate) struct Parser<'a, D: AsBuf + 'a> {
+    scan: D::Buf<'a>,
+    retain: D::Buf<'a>,
+    len: usize,
 }
 
-impl Parser {
-    pub(crate) fn new(bytes: Bytes) -> Self {
-        Self { bytes, index: 0 }
+impl<'a, D: AsBuf> Parser<'a, D> {
+    pub(crate) fn new(source: &'a D) -> Self {
+        let scan = source.as_buf();
+        Self {
+            len: scan.remaining(),
+            scan,
+            retain: source.as_buf(),
+        }
     }
 
-    /// How many bytes have been consumed.
+    /// Byte offset from the start of the field line, across chunks.
     pub(crate) fn index(&self) -> usize {
-        self.index
+        self.len - self.scan.remaining()
     }
 
     pub(crate) fn peek(&self) -> Option<u8> {
-        self.bytes.get(self.index).copied()
+        self.scan.chunk().first().copied()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.index >= self.bytes.len()
+        !self.scan.has_remaining()
     }
 
-    /// Consumes one byte; at the end, nothing.
     pub(crate) fn advance(&mut self) {
-        if !self.is_empty() {
-            self.index += 1;
+        if self.scan.has_remaining() {
+            self.scan.advance(1);
         }
     }
 
-    /// Consumes and returns the next byte.
     pub(crate) fn next_byte(&mut self) -> Option<u8> {
-        let byte = self.peek()?;
-        self.index += 1;
-        Some(byte)
+        self.scan.has_remaining().then(|| self.scan.get_u8())
     }
 
-    /// Consumes bytes while `keep` holds.
     pub(crate) fn advance_while(&mut self, keep: impl Fn(u8) -> bool) {
-        while self.peek().is_some_and(&keep) {
-            self.index += 1;
+        while self.scan.has_remaining() {
+            let chunk = self.scan.chunk();
+            if let Some(index) = chunk.iter().position(|&byte| !keep(byte)) {
+                self.scan.advance(index);
+                break;
+            }
+            self.scan.advance(chunk.len());
         }
     }
 
-    /// Discards leading spaces (SP).
     pub(crate) fn skip_sp(&mut self) {
         self.advance_while(|byte| byte == b' ');
     }
 
-    /// Discards leading OWS: spaces and horizontal tabs (RFC 9110 §5.6.3).
     pub(crate) fn skip_ows(&mut self) {
         self.advance_while(|byte| byte == b' ' || byte == b'\t');
     }
 
-    /// The bytes from `start` to the current position, without copying.
-    pub(crate) fn slice_from(&self, start: usize) -> Bytes {
-        self.bytes.slice(start..self.index)
+    /// A previously scanned range. Callers request disjoint ranges in order.
+    pub(crate) fn range(&mut self, range: Range<usize>) -> impl Buf + '_ {
+        let previous = self.len - self.retain.remaining();
+        debug_assert!(
+            previous <= range.start && range.start <= range.end && range.end <= self.index()
+        );
+        self.retain.advance(range.start - previous);
+        (&mut self.retain).take(range.len())
     }
 
-    /// The bytes not consumed yet.
-    pub(crate) fn rest(&self) -> &[u8] {
-        self.bytes.get(self.index..).unwrap_or_default()
+    /// Retain just this range, sharing storage when the cursor supports it.
+    pub(crate) fn bytes(&mut self, range: Range<usize>) -> Bytes {
+        let n = range.len();
+        self.range(range).copy_to_bytes(n)
     }
 
-    /// Consumes `count` bytes; the caller has checked that they are there.
+    #[cfg(test)]
+    pub(crate) fn into_rest(mut self) -> Bytes {
+        self.scan.copy_to_bytes(self.scan.remaining())
+    }
+
+    #[cfg(test)]
     pub(crate) fn skip(&mut self, count: usize) {
-        self.index = (self.index + count).min(self.bytes.len());
+        self.scan.advance(count);
     }
 }
 

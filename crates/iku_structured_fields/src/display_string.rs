@@ -6,9 +6,10 @@ use crate::syntax::{
 };
 use alloc::string::String;
 use alloc::vec::Vec;
+use nitori_bytes::AsBuf;
 
 /// Parses a display string (§4.2.10); the parser is at `%`.
-pub(crate) fn parse(parser: &mut Parser) -> Result<String, SyntaxError> {
+pub(crate) fn parse(parser: &mut Parser<'_, impl AsBuf>) -> Result<String, SyntaxError> {
     let open = parser.index();
     parser.advance();
     if parser.peek() != Some(b'"') {
@@ -25,15 +26,13 @@ pub(crate) fn parse(parser: &mut Parser) -> Result<String, SyntaxError> {
             None => return UnclosedDisplayStringSnafu { index: open }.fail(),
             Some(b'"') => break,
             Some(b'%') => {
-                let rest = parser.rest();
                 let (Some(high), Some(low)) = (
-                    rest.first().copied().and_then(lowercase_hex_value),
-                    rest.get(1).copied().and_then(lowercase_hex_value),
+                    parser.next_byte().and_then(lowercase_hex_value),
+                    parser.next_byte().and_then(lowercase_hex_value),
                 ) else {
                     return InvalidPercentEncodingSnafu { index }.fail();
                 };
                 bytes.push((high << 4) | low);
-                parser.skip(2);
             }
             Some(byte @ 0x20..=0x7e) => bytes.push(byte),
             Some(_) => return InvalidDisplayStringCharacterSnafu { index }.fail(),

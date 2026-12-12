@@ -4,9 +4,10 @@ use alloc::string::String;
 use bytes::Bytes;
 
 fn parse(input: &'static str) -> (Result<Parameters, SyntaxError>, Bytes) {
-    let mut parser = Parser::new(Bytes::from_static(input.as_bytes()));
+    let input_bytes = Bytes::from_static(input.as_bytes());
+    let mut parser = Parser::new(&input_bytes);
     let result = Parameters::parse(&mut parser);
-    (result, Bytes::copy_from_slice(parser.rest()))
+    (result, parser.into_rest())
 }
 
 fn ok(input: &'static str) -> Parameters {
@@ -221,7 +222,8 @@ fn many_parameters_with_repeated_keys_keep_the_rules() {
     for i in (0..4000).step_by(3) {
         input.push_str(&alloc::format!(";p{i}"));
     }
-    let mut parser = Parser::new(Bytes::from(input));
+    let input_bytes = Bytes::from(input);
+    let mut parser = Parser::new(&input_bytes);
     let parameters = Parameters::parse(&mut parser).unwrap();
     assert!(parser.is_empty());
     assert_eq!(parameters.len(), 4000);

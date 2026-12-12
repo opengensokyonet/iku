@@ -2,9 +2,10 @@ use super::*;
 use alloc::string::ToString;
 
 fn parse(input: &'static [u8]) -> (Result<BareItem, SyntaxError>, Bytes) {
-    let mut parser = Parser::new(Bytes::from_static(input));
+    let input_bytes = Bytes::from_static(input);
+    let mut parser = Parser::new(&input_bytes);
     let result = BareItem::parse(&mut parser);
-    (result, Bytes::copy_from_slice(parser.rest()))
+    (result, parser.into_rest())
 }
 
 fn ok(input: &'static str) -> BareItem {
@@ -104,7 +105,8 @@ fn nothing_else_starts_a_bare_item() {
 
 #[test]
 fn bare_item_start_index_is_where_the_parser_is() {
-    let mut parser = Parser::new(Bytes::from_static(b"1 )"));
+    let input_bytes = Bytes::from_static(b"1 )");
+    let mut parser = Parser::new(&input_bytes);
     parser.skip(2);
     assert_eq!(
         BareItem::parse(&mut parser),
@@ -220,7 +222,8 @@ fn byte_sequence_errors() {
 
 #[test]
 fn byte_sequence_error_index_counts_from_the_line_start() {
-    let mut parser = Parser::new(Bytes::from_static(b"a, :Zm9v*:"));
+    let input_bytes = Bytes::from_static(b"a, :Zm9v*:");
+    let mut parser = Parser::new(&input_bytes);
     parser.skip(3);
     assert_eq!(
         BareItem::parse(&mut parser),
@@ -313,7 +316,8 @@ fn display_string_errors() {
         (&b"%\"a\x7f\""[..], 3),
         (&b"%\"\xc3\xbc\""[..], 2),
     ] {
-        let mut parser = Parser::new(Bytes::copy_from_slice(input));
+        let input_bytes = Bytes::copy_from_slice(input);
+        let mut parser = Parser::new(&input_bytes);
         assert_eq!(
             BareItem::parse(&mut parser),
             Err(SyntaxError::InvalidDisplayStringCharacter { index }),

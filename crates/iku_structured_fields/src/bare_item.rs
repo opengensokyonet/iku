@@ -10,6 +10,7 @@ use crate::token::{Token, is_token_start};
 use crate::{byte_sequence, display_string};
 use alloc::vec::Vec;
 use bytes::Bytes;
+use nitori_bytes::AsBuf;
 
 /// The value of an item or a parameter, one of the eight types of RFC 9651
 /// §3.3.
@@ -35,7 +36,7 @@ pub enum BareItem {
 
 impl BareItem {
     /// Parses a bare item (§4.2.3.1).
-    pub(crate) fn parse(parser: &mut Parser) -> Result<Self, SyntaxError> {
+    pub(crate) fn parse(parser: &mut Parser<'_, impl AsBuf>) -> Result<Self, SyntaxError> {
         let index = parser.index();
         match parser.peek() {
             Some(b'-' | b'0'..=b'9') => Ok(match parse_number(parser)? {

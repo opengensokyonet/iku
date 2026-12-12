@@ -7,27 +7,31 @@ use crate::syntax::{
 };
 use alloc::vec::Vec;
 use bytes::Bytes;
+use nitori_bytes::AsBuf;
 
 /// Parses a byte sequence (§4.2.7); the parser is at `:`.
-pub(crate) fn parse(parser: &mut Parser) -> Result<Bytes, SyntaxError> {
+pub(crate) fn parse(parser: &mut Parser<'_, impl AsBuf>) -> Result<Bytes, SyntaxError> {
     let open = parser.index();
     parser.advance();
-    let Some(length) = parser.rest().iter().position(|&byte| byte == b':') else {
+    // A missing terminator takes precedence over any base64 error.
+    parser.advance_while(|byte| byte != b':');
+    if parser.is_empty() {
         return UnclosedByteSequenceSnafu { index: open }.fail();
-    };
+    }
     let content = open + 1;
-    let decoded = base64::decode(&parser.rest()[..length]).map_err(|error| match error {
-        DecodeError::InvalidCharacter(index) => InvalidBase64CharacterSnafu {
-            index: content + index,
-        }
-        .build(),
-        DecodeError::MisplacedPadding(index) => MisplacedBase64PaddingSnafu {
-            index: content + index,
-        }
-        .build(),
-        DecodeError::InvalidLength => InvalidBase64LengthSnafu { index: open }.build(),
-    })?;
-    parser.skip(length + 1);
+    let decoded =
+        base64::decode(parser.range(content..parser.index())).map_err(|error| match error {
+            DecodeError::InvalidCharacter(index) => InvalidBase64CharacterSnafu {
+                index: content + index,
+            }
+            .build(),
+            DecodeError::MisplacedPadding(index) => MisplacedBase64PaddingSnafu {
+                index: content + index,
+            }
+            .build(),
+            DecodeError::InvalidLength => InvalidBase64LengthSnafu { index: open }.build(),
+        })?;
+    parser.advance();
     Ok(Bytes::from(decoded))
 }
 

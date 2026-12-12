@@ -3,9 +3,10 @@ use alloc::format;
 use alloc::string::ToString;
 
 fn parse(input: &'static [u8]) -> (Result<String, SyntaxError>, Bytes) {
-    let mut parser = Parser::new(Bytes::from_static(input));
+    let input_bytes = Bytes::from_static(input);
+    let mut parser = Parser::new(&input_bytes);
     let result = String::parse(&mut parser);
-    (result, Bytes::copy_from_slice(parser.rest()))
+    (result, parser.into_rest())
 }
 
 fn parsed(input: &'static [u8]) -> alloc::string::String {
@@ -181,7 +182,8 @@ fn serialize_then_parse_round_trips() {
     let string = crate::String::from_static("it's \"quoted\" and \\ slashed").unwrap();
     let mut out = Vec::new();
     string.serialize(&mut out);
-    let mut parser = Parser::new(Bytes::from(out));
+    let input_bytes = Bytes::from(out);
+    let mut parser = Parser::new(&input_bytes);
     assert_eq!(String::parse(&mut parser).unwrap(), string);
     assert!(parser.is_empty());
 }

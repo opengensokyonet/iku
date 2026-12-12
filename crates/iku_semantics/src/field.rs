@@ -40,7 +40,7 @@ mod value;
 
 pub use line::{
     Field, FieldIndexing, FieldLine, FieldLineWithoutIndexing, IndexedFieldLine, IndexedFields,
-    PlainFieldLine, PlainFields,
+    PlainFieldLine, PlainFields, WithIndexing,
 };
 pub use name::{FieldName, FieldNameError, LowercaseFieldNameError};
 pub use section::{FieldSection, SetCookieNotCombinableError};

@@ -1,6 +1,10 @@
 use super::*;
 use alloc::vec;
 
+fn decode(input: &[u8]) -> Result<Vec<u8>, DecodeError> {
+    super::decode(input)
+}
+
 fn encoded(input: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     encode(input, &mut out);

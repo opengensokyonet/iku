@@ -6,9 +6,12 @@
 //! with `expected`; when it parses, the result is serialized and compared
 //! with `canonical`, or with the raw lines joined by `, `.
 
-use bytes::Bytes;
-use iku_semantics::field::{FieldLine, FieldName, FieldSection, FieldValue};
+use bytes::{Buf, Bytes};
+use iku_semantics::field::{
+    Field, FieldLine, FieldLineWithoutIndexing, FieldName, FieldSection, FieldValue, PlainFieldLine,
+};
 use iku_structured_fields::{BareItem, Dictionary, InnerList, Item, List, ListMember, Parameters};
+use nitori_bytes::AsBuf;
 use serde_json::{Value, json};
 
 /// Vectors that this package does not pass yet, by file and name. Empty: all
@@ -77,34 +80,81 @@ fn member_json(member: &ListMember) -> Value {
     }
 }
 
+// Force every adjacent pair of bytes across a chunk boundary.
+struct Bytewise<'a>(&'a [u8]);
+
+impl AsBuf for Bytewise<'_> {
+    type Buf<'a>
+        = Bytewise<'a>
+    where
+        Self: 'a;
+
+    fn as_buf(&self) -> Self::Buf<'_> {
+        Bytewise(self.0)
+    }
+}
+
+impl Buf for Bytewise<'_> {
+    fn remaining(&self) -> usize {
+        self.0.len()
+    }
+
+    fn chunk(&self) -> &[u8] {
+        &self.0[..self.0.len().min(1)]
+    }
+
+    fn advance(&mut self, n: usize) {
+        self.0 = &self.0[n..];
+    }
+}
+
 /// What parsing and serializing a vector gave, as JSON and as a line.
 fn run(header_type: &str, raw: &[String]) -> Result<(Value, Option<String>), String> {
     let name = FieldName::new(Bytes::from_static(b"x-test")).map_err(|e| e.to_string())?;
     let mut fields = FieldSection::new();
+    let mut segmented = FieldSection::new();
     for line in raw {
         // A field value never starts or ends with whitespace (RFC 9110
         // §5.5), so the parser never sees the spaces that a structured field
         // may start and end with (RFC 9651 §4.2). Strip those, as a field
         // line parser would; a leading or trailing HTAB is not allowed there
         // and makes the line not a field value, which counts as a failure.
-        let value = FieldValue::new(Bytes::copy_from_slice(line.trim_matches(' ').as_bytes()))
-            .map_err(|e| format!("not a field value: {e}"))?;
+        let bytes = line.trim_matches(' ').as_bytes();
+        let value = FieldValue::new(Bytes::copy_from_slice(bytes));
+        let split = FieldValue::new(Bytewise(bytes));
+        assert_eq!(value.as_ref().err(), split.as_ref().err());
+        let value = value.map_err(|e| format!("not a field value: {e}"))?;
         fields.append(FieldLine::with_default_indexing(name.clone(), value));
+        segmented.append(FieldLineWithoutIndexing::new(name.clone(), split.unwrap()));
     }
+    let result = parse(header_type, &fields, &name);
+    assert_eq!(
+        parse(header_type, &segmented, &name),
+        result,
+        "{header_type}: {raw:?}"
+    );
+    result
+}
+
+fn parse<L: Field>(
+    header_type: &str,
+    fields: &FieldSection<L>,
+    name: &FieldName,
+) -> Result<(Value, Option<String>), String> {
     let line = |value: FieldValue| String::from_utf8_lossy(value.as_bytes()).into_owned();
     match header_type {
-        "item" => match Item::from_fields(&fields, &name).map_err(|e| e.to_string())? {
+        "item" => match Item::from_fields(fields, name).map_err(|e| e.to_string())? {
             None => Err("no line".into()),
             Some(parsed) => Ok((item_json(&parsed), Some(line(parsed.to_field_value())))),
         },
         "list" => {
-            let parsed = List::from_fields(&fields, &name).map_err(|e| e.to_string())?;
+            let parsed = List::from_fields(fields, name).map_err(|e| e.to_string())?;
             let parsed = parsed.unwrap_or_default();
             let json = Value::Array(parsed.as_slice().iter().map(member_json).collect());
             Ok((json, parsed.to_field_value().map(line)))
         }
         "dictionary" => {
-            let parsed = Dictionary::from_fields(&fields, &name).map_err(|e| e.to_string())?;
+            let parsed = Dictionary::from_fields(fields, name).map_err(|e| e.to_string())?;
             let parsed = parsed.unwrap_or_default();
             let json = Value::Array(
                 parsed

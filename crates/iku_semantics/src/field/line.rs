@@ -71,6 +71,18 @@ impl FieldIndexing {
     }
 }
 
+/// A typed field value together with its compression indexing policy.
+///
+/// For an optional field, keep the value and the policy inside the same
+/// `Option` so there is no policy for an absent field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WithIndexing<T> {
+    /// The field's semantic value.
+    pub value: T,
+    /// The indexing policy of this field alone.
+    pub indexing: FieldIndexing,
+}
+
 /// Read access to a field line, independent of header compression.
 pub trait Field {
     /// Storage of the name.

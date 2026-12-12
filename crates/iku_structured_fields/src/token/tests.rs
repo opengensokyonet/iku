@@ -8,9 +8,10 @@ fn token(text: &'static str) -> Token {
 }
 
 fn parse(input: &'static [u8]) -> (Token, Bytes) {
-    let mut parser = Parser::new(Bytes::from_static(input));
+    let input_bytes = Bytes::from_static(input);
+    let mut parser = Parser::new(&input_bytes);
     let token = Token::parse(&mut parser);
-    (token, Bytes::copy_from_slice(parser.rest()))
+    (token, parser.into_rest())
 }
 
 #[test]

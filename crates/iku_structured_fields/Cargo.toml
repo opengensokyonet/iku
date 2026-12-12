@@ -8,6 +8,7 @@ description = "Structured field values for HTTP (RFC 9651), parsed and serialize
 
 [dependencies]
 iku_semantics.workspace = true
+nitori_bytes.workspace = true
 bytes.workspace = true
 snafu.workspace = true
 

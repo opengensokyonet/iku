@@ -4,6 +4,7 @@ use crate::syntax::Parser;
 use alloc::vec::Vec;
 use bytes::Bytes;
 use core::fmt;
+use nitori_bytes::AsBuf;
 use snafu::Snafu;
 
 /// A token of a structured field (RFC 9651 §3.3.4): a letter or `*`, then
@@ -61,11 +62,11 @@ impl Token {
     }
 
     /// Parses a token (§4.2.6); the parser is at a letter or `*`.
-    pub(crate) fn parse(parser: &mut Parser) -> Self {
+    pub(crate) fn parse(parser: &mut Parser<'_, impl AsBuf>) -> Self {
         let start = parser.index();
         parser.advance();
         parser.advance_while(is_token_character);
-        Self(parser.slice_from(start))
+        Self(parser.bytes(start..parser.index()))
     }
 
     pub(crate) fn serialize(&self, out: &mut Vec<u8>) {

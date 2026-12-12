@@ -236,3 +236,31 @@ fn error_display_and_source() {
         "unexpected bytes after the item at byte 2"
     );
 }
+
+#[test]
+fn parser_respects_a_cursors_shared_byte_ranges() {
+    // This cursor can give the result a shared handle into the original
+    // allocation, even after the parser itself has been dropped.
+    struct Shared(Bytes);
+    impl AsBuf for Shared {
+        type Buf<'a> = Bytes;
+
+        fn as_buf(&self) -> Bytes {
+            self.0.clone()
+        }
+    }
+
+    let data = Bytes::from(b"token;key=\"value\"".to_vec());
+    let value = FieldValue::new(Shared(data.clone())).unwrap();
+    let parsed = Item::from_field_value(&value).unwrap();
+    drop(value);
+    let BareItem::Token(token) = parsed.bare_item() else {
+        panic!()
+    };
+    assert_eq!(token.as_str().as_ptr(), data.as_ptr());
+    let (key, BareItem::String(text)) = parsed.parameters().iter().next().unwrap() else {
+        panic!()
+    };
+    assert_eq!(key.as_str().as_ptr(), data[6..].as_ptr());
+    assert_eq!(text.as_str().as_ptr(), data[11..].as_ptr());
+}

@@ -10,7 +10,8 @@ use crate::parameters::Parameters;
 use crate::syntax::{Parser, SyntaxError};
 use alloc::vec::Vec;
 use bytes::Bytes;
-use iku_semantics::field::{FieldName, FieldSection, FieldValue};
+use iku_semantics::field::{Field, FieldName, FieldSection, FieldValue};
+use nitori_bytes::AsBuf;
 
 /// A dictionary: an ordered map from keys to items and inner lists (RFC 9651
 /// §3.2). A field whose value is a dictionary is a dictionary field.
@@ -68,8 +69,8 @@ impl Dictionary {
     /// [`Dictionary::from_fields`] does that.
     ///
     /// A member split over two lines fails to parse, which §4.2 allows.
-    pub fn entries<'a>(
-        fields: &'a FieldSection,
+    pub fn entries<'a, L: Field>(
+        fields: &'a FieldSection<L>,
         name: &'a FieldName,
     ) -> impl Iterator<Item = Result<(Key, ListMember), FieldLinesError>> + 'a {
         LineMembers::new(fields.get_all(name), parse_entry)
@@ -83,8 +84,8 @@ impl Dictionary {
     ///
     /// [`FieldLinesError`] if the lines are not a dictionary. The recipient
     /// ignores the field (§2.2).
-    pub fn from_fields(
-        fields: &FieldSection,
+    pub fn from_fields<L: Field>(
+        fields: &FieldSection<L>,
         name: &FieldName,
     ) -> Result<Option<Self>, FieldLinesError> {
         if !fields.contains(name) {
@@ -101,8 +102,8 @@ impl Dictionary {
     /// # Errors
     ///
     /// [`SyntaxError`] if `value` is not a dictionary.
-    pub fn from_field_value(value: &FieldValue) -> Result<Self, SyntaxError> {
-        let mut parser = Parser::new(value.clone().into_bytes());
+    pub fn from_field_value<D: AsBuf>(value: &FieldValue<D>) -> Result<Self, SyntaxError> {
+        let mut parser = Parser::new(value);
         let mut after_member = false;
         let mut members = KeyedMembers::new();
         while let Some((key, value)) = next_member(&mut parser, &mut after_member, parse_entry)? {
@@ -142,7 +143,7 @@ impl Dictionary {
 
 /// Parses a member of a dictionary (§4.2.2): a key, then `=` and an item or
 /// an inner list, or parameters of a true boolean.
-fn parse_entry(parser: &mut Parser) -> Result<(Key, ListMember), SyntaxError> {
+fn parse_entry(parser: &mut Parser<'_, impl AsBuf>) -> Result<(Key, ListMember), SyntaxError> {
     let key = Key::parse(parser)?;
     let value = if parser.peek() == Some(b'=') {
         parser.advance();

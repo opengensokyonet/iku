@@ -1,8 +1,9 @@
 use super::*;
-use crate::field::{FieldLine, FieldName, FieldValue};
-use crate::target::{AsteriskTarget, TargetUri};
+use crate::field::{FieldLineWithoutIndexing, FieldName, FieldValue, PlainFieldLine};
+use crate::target::{AsteriskTarget, HttpTargetRef, RequestTarget, TargetUri, TargetUriRef};
 use bytes::Bytes;
 use iku_uri::{Authority, PathAndQuery, Scheme};
+use nitori_hetero::sum::{Sum, Sum2};
 
 fn uri() -> RequestTarget {
     RequestTarget::Uri(
@@ -25,111 +26,76 @@ fn asterisk() -> RequestTarget {
     )
 }
 
-fn websocket() -> Option<Protocol> {
-    Some(Protocol::from_static("websocket").unwrap())
+enum Plain {}
+impl HeadTypes for Plain {
+    type RequestControl = HttpRequestControl;
+    type ResponseControl = StatusCode;
+    type FieldLine = FieldLineWithoutIndexing;
 }
 
-fn new(
-    method: Method,
-    target: RequestTarget,
-    protocol: Option<Protocol>,
-) -> Result<RequestHead, RequestHeadError> {
-    RequestHead::new(method, target, protocol, FieldSection::new())
+fn new(method: Method, target: RequestTarget) -> Result<RequestHead<Plain>, RequestControlError> {
+    Ok(RequestHead {
+        control: HttpRequestControl::new(method, target)?,
+        fields: FieldSection::new(),
+    })
 }
 
 #[test]
 fn request_head_accepts_get_with_a_uri() {
-    let head = new(Method::GET, uri(), None).unwrap();
+    let head = new(Method::GET, uri()).unwrap();
     assert_eq!(head.method(), &Method::GET);
-    assert_eq!(head.target(), &uri());
-    assert_eq!(head.protocol(), None);
+    assert_eq!(head.target(), HttpTargetRef::from(&uri()));
     assert!(head.fields().is_empty());
 }
 
 #[test]
 fn request_head_accepts_connect_with_the_authority_form() {
     // RFC 9110 §9.3.6.
-    assert!(new(Method::CONNECT, authority_form(), None).is_ok());
+    assert!(new(Method::CONNECT, authority_form()).is_ok());
 }
 
 #[test]
 fn request_head_accepts_options_with_an_asterisk() {
     // RFC 9110 §7.1, §9.3.7.
-    assert!(new(Method::OPTIONS, asterisk(), None).is_ok());
+    assert!(new(Method::OPTIONS, asterisk()).is_ok());
 }
 
 #[test]
 fn request_head_accepts_options_with_a_uri() {
-    assert!(new(Method::OPTIONS, uri(), None).is_ok());
-}
-
-#[test]
-fn request_head_accepts_an_extended_connect() {
-    // RFC 8441 §4.
-    let head = new(Method::CONNECT, uri(), websocket()).unwrap();
-    assert_eq!(head.protocol(), websocket().as_ref());
+    assert!(new(Method::OPTIONS, uri()).is_ok());
 }
 
 #[test]
 fn request_head_accepts_an_extension_method_with_a_uri() {
     let patch = Method::from_static("PATCH").unwrap();
-    assert!(new(patch, uri(), None).is_ok());
+    assert!(new(patch, uri()).is_ok());
 }
 
 #[test]
 fn request_head_rejects_the_authority_form_without_connect() {
     for method in [Method::GET, Method::OPTIONS, Method::POST] {
         assert_eq!(
-            new(method, authority_form(), None),
-            Err(RequestHeadError::AuthorityFormWithoutConnect)
+            new(method, authority_form()),
+            Err(RequestControlError::AuthorityFormWithoutConnect)
         );
     }
-    // The method check comes before the protocol check.
-    assert_eq!(
-        new(Method::GET, authority_form(), websocket()),
-        Err(RequestHeadError::AuthorityFormWithoutConnect)
-    );
 }
 
 #[test]
 fn request_head_rejects_an_asterisk_without_options() {
     for method in [Method::GET, Method::CONNECT, Method::POST] {
         assert_eq!(
-            new(method, asterisk(), None),
-            Err(RequestHeadError::AsteriskWithoutOptions)
+            new(method, asterisk()),
+            Err(RequestControlError::AsteriskWithoutOptions)
         );
     }
 }
 
 #[test]
-fn request_head_rejects_a_protocol_with_an_asterisk() {
-    assert_eq!(
-        new(Method::OPTIONS, asterisk(), websocket()),
-        Err(RequestHeadError::ProtocolWithoutConnect)
-    );
-}
-
-#[test]
-fn request_head_rejects_a_protocol_with_a_uri_and_another_method() {
-    assert_eq!(
-        new(Method::GET, uri(), websocket()),
-        Err(RequestHeadError::ProtocolWithoutConnect)
-    );
-}
-
-#[test]
-fn request_head_rejects_a_protocol_with_the_authority_form() {
-    assert_eq!(
-        new(Method::CONNECT, authority_form(), websocket()),
-        Err(RequestHeadError::ProtocolWithoutUri)
-    );
-}
-
-#[test]
 fn request_head_rejects_connect_with_a_uri_and_no_protocol() {
     assert_eq!(
-        new(Method::CONNECT, uri(), None),
-        Err(RequestHeadError::ConnectWithoutAuthorityForm)
+        new(Method::CONNECT, uri()),
+        Err(RequestControlError::ConnectWithoutAuthorityForm)
     );
 }
 
@@ -139,47 +105,50 @@ fn request_head_rejects_connect_without_a_port() {
     for authority in [&b"example.com"[..], b"example.com:", b"[::1]"] {
         let target = RequestTarget::Authority(Authority::new(authority).unwrap());
         assert_eq!(
-            new(Method::CONNECT, target, None),
-            Err(RequestHeadError::ConnectWithoutPort),
+            new(Method::CONNECT, target),
+            Err(RequestControlError::ConnectWithoutPort),
             "{authority:?}"
         );
     }
     // Port 0 is a port.
     let target = RequestTarget::Authority(Authority::new(b"example.com:0").unwrap());
-    assert!(new(Method::CONNECT, target, None).is_ok());
+    assert!(new(Method::CONNECT, target).is_ok());
 }
 
 #[test]
 fn request_head_rejects_connect_with_an_asterisk() {
     assert_eq!(
-        new(Method::CONNECT, asterisk(), None),
-        Err(RequestHeadError::AsteriskWithoutOptions)
+        new(Method::CONNECT, asterisk()),
+        Err(RequestControlError::AsteriskWithoutOptions)
     );
 }
 
 #[test]
 fn request_head_fields_can_be_changed_and_taken_apart() {
-    let mut head = new(Method::GET, uri(), None).unwrap();
-    head.fields_mut().append(FieldLine::with_default_indexing(
+    let mut head = new(Method::GET, uri()).unwrap();
+    head.fields_mut().append(FieldLineWithoutIndexing::new(
         FieldName::HOST,
         FieldValue::new(Bytes::from_static(b"example.com")).unwrap(),
     ));
     assert_eq!(head.fields().len(), 1);
-    let (method, target, protocol, fields) = head.into_parts();
-    assert_eq!(method, Method::GET);
-    assert_eq!(target, uri());
-    assert_eq!(protocol, None);
+    let RequestHead { control, fields } = head;
+    assert_eq!(control.method(), &Method::GET);
+    assert_eq!(control.target(), HttpTargetRef::from(&uri()));
     assert_eq!(fields.len(), 1);
 }
 
 #[test]
 fn request_head_keeps_the_given_fields() {
     let mut fields = FieldSection::new();
-    fields.append(FieldLine::with_default_indexing(
+    fields.append(FieldLineWithoutIndexing::new(
         FieldName::TE,
         FieldValue::from_static("trailers").unwrap(),
     ));
-    let head = RequestHead::new(Method::GET, uri(), None, fields.clone()).unwrap();
+    let head = RequestHead::<Plain> {
+        control: HttpRequestControl::new(Method::GET, uri()).unwrap(),
+        fields: fields.clone(),
+    };
+    assert_eq!(head, head.clone());
     assert_eq!(head.fields(), &fields);
 }
 
@@ -187,12 +156,10 @@ fn request_head_keeps_the_given_fields() {
 fn request_head_errors_display() {
     use alloc::string::ToString;
     for error in [
-        RequestHeadError::AuthorityFormWithoutConnect,
-        RequestHeadError::AsteriskWithoutOptions,
-        RequestHeadError::ProtocolWithoutConnect,
-        RequestHeadError::ProtocolWithoutUri,
-        RequestHeadError::ConnectWithoutAuthorityForm,
-        RequestHeadError::ConnectWithoutPort,
+        RequestControlError::AuthorityFormWithoutConnect,
+        RequestControlError::AsteriskWithoutOptions,
+        RequestControlError::ConnectWithoutAuthorityForm,
+        RequestControlError::ConnectWithoutPort,
     ] {
         assert!(!error.to_string().is_empty());
     }
@@ -201,27 +168,91 @@ fn request_head_errors_display() {
 #[test]
 fn response_head_gives_back_what_it_was_given() {
     let status = StatusCode::new(204).unwrap();
-    let mut head = ResponseHead::new(status, FieldSection::new());
+    let mut head = ResponseHead::<Plain> {
+        control: status,
+        fields: FieldSection::new(),
+    };
     assert_eq!(head.status(), status);
     assert!(head.fields().is_empty());
-    head.fields_mut().append(FieldLine::with_default_indexing(
+    head.fields_mut().append(FieldLineWithoutIndexing::new(
         FieldName::CONTENT_LENGTH,
         FieldValue::from_static("0").unwrap(),
     ));
     assert_eq!(head.fields().len(), 1);
-    let (status_back, fields) = head.into_parts();
+    let ResponseHead {
+        control: status_back,
+        fields,
+    } = head;
     assert_eq!(status_back, status);
     assert_eq!(fields.len(), 1);
 }
 
 #[test]
-fn response_head_new_works_in_const_context() {
-    const HEAD: ResponseHead = ResponseHead::new(
-        match StatusCode::new(200) {
+fn response_head_works_in_const_context() {
+    const HEAD: ResponseHead<Plain> = ResponseHead {
+        control: match StatusCode::new(200) {
             Ok(status) => status,
             Err(_) => panic!(),
         },
-        FieldSection::new(),
-    );
+        fields: FieldSection::new(),
+    };
     assert_eq!(HEAD.status().get(), 200);
+}
+
+#[test]
+fn each_request_form_has_a_checked_constructor() {
+    let RequestTarget::Uri(target) = uri() else {
+        unreachable!()
+    };
+    assert_eq!(
+        HttpRequestControl::standard(Method::GET, target.clone())
+            .unwrap()
+            .target(),
+        HttpTargetRef::from(&uri())
+    );
+    assert_eq!(
+        HttpRequestControl::standard(Method::CONNECT, target),
+        Err(RequestControlError::ConnectWithoutAuthorityForm)
+    );
+    let RequestTarget::Asterisk(target) = asterisk() else {
+        unreachable!()
+    };
+    assert_eq!(
+        HttpRequestControl::asterisk(target).method(),
+        &Method::OPTIONS
+    );
+    let plain = HttpRequestControl::connect(Authority::new(b"example.com:443").unwrap()).unwrap();
+    assert_eq!(plain.method(), &Method::CONNECT);
+    assert_eq!(plain.target(), HttpTargetRef::from(&authority_form()));
+}
+
+struct Other(TargetUri);
+impl RequestControl for Other {
+    type Target<'a> = TargetUriRef<'a>;
+    fn method(&self) -> &Method {
+        static GET: Method = Method::GET;
+        &GET
+    }
+    fn target(&self) -> TargetUriRef<'_> {
+        TargetUriRef::from(&self.0)
+    }
+}
+
+#[test]
+fn constructing_http_requests_in_a_sum_preserves_the_target_view() {
+    type Control = Sum![Other, HttpRequestControl];
+    let control = Control::new(Method::GET, uri()).unwrap();
+    assert_eq!(control.method(), &Method::GET);
+    let Sum2::V1(target) = control.target() else {
+        panic!()
+    };
+    assert_eq!(target, HttpTargetRef::from(&uri()));
+    let RequestTarget::Uri(target) = uri() else {
+        unreachable!()
+    };
+    let other: Control = Sum2::V0(Other(target.clone()));
+    let Sum2::V0(view) = other.target() else {
+        panic!()
+    };
+    assert_eq!(view, TargetUriRef::from(&target));
 }
