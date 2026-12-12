@@ -200,3 +200,81 @@ fn indexed_fixed_targets_only_borrow_their_own_components() {
     assert!(core::ptr::eq(plain.scheme, &scheme.value));
     assert_eq!(plain.authority, None);
 }
+
+#[test]
+fn indexed_targets_check_the_scheme_even_when_it_is_never_indexed() {
+    use crate::field::{FieldIndexing, WithIndexing};
+    for scheme in [Scheme::HTTP, Scheme::HTTPS] {
+        let scheme = WithIndexing {
+            value: scheme,
+            indexing: FieldIndexing::Never,
+        };
+        let root = WithIndexing {
+            value: PathAndQuery::ROOT,
+            indexing: FieldIndexing::Allow,
+        };
+        assert_eq!(
+            IndexedTargetUri::new(scheme.clone(), None, root),
+            Err(MissingAuthorityError)
+        );
+        assert_eq!(
+            IndexedAsteriskTarget::new(scheme, None, FieldIndexing::Allow),
+            Err(MissingAuthorityError)
+        );
+    }
+}
+
+#[test]
+fn indexed_target_policy_changes_preserve_the_checked_uri() {
+    use crate::field::FieldIndexing::{Allow, Never, NoInsert};
+    use crate::head::{IntoOwnedIndexing, IntoPlain};
+
+    let plain = TargetUri::new(Scheme::HTTPS, Some(authority("h")), path("/p?q")).unwrap();
+    let mut uri = IndexedTargetUri::from(plain.clone());
+    let initial = uri.indexing_mut().into_owned();
+    assert_eq!(initial.scheme, Allow);
+    assert_eq!(initial.authority, Some(Allow));
+    assert_eq!(initial.path_and_query, Allow);
+
+    let policies = uri.indexing_mut();
+    *policies.authority.unwrap() = NoInsert;
+    *policies.path_and_query = Never;
+    let view = IndexedTargetUriRef::from(&uri);
+    assert_eq!(view.scheme.indexing, Allow);
+    assert_eq!(view.authority.unwrap().indexing, NoInsert);
+    assert_eq!(view.path_and_query.indexing, Never);
+    assert_eq!(view.into_plain(), TargetUriRef::from(&plain));
+    assert_eq!(uri.into_plain(), plain);
+}
+
+#[test]
+fn absent_authority_has_no_policy_and_asterisk_keeps_its_own() {
+    use crate::field::{FieldIndexing, WithIndexing};
+    use crate::head::{IntoOwnedIndexing, IntoPlain};
+
+    let scheme = WithIndexing {
+        value: Scheme::from_static("other").unwrap(),
+        indexing: FieldIndexing::NoInsert,
+    };
+    let path = WithIndexing {
+        value: path("/p?q"),
+        indexing: FieldIndexing::Never,
+    };
+    let mut uri = IndexedTargetUri::new(scheme.clone(), None, path).unwrap();
+    assert!(uri.indexing_mut().into_owned().authority.is_none());
+    assert!(IndexedTargetUriRef::from(&uri).authority.is_none());
+    assert!(uri.into_plain().authority().is_none());
+
+    let target = IndexedAsteriskTarget::new(scheme, None, FieldIndexing::Never).unwrap();
+    let view = IndexedAsteriskTargetRef::from(&target);
+    assert!(view.authority.is_none());
+    assert_eq!(view.scheme.indexing, FieldIndexing::NoInsert);
+    assert_eq!(*view.path_indexing, FieldIndexing::Never);
+    let plain = AsteriskTarget::new(Scheme::from_static("other").unwrap(), None).unwrap();
+    assert_eq!(view.into_plain(), AsteriskTargetRef::from(&plain));
+    assert_eq!(target.into_plain(), plain);
+    let fresh = IndexedAsteriskTarget::from(plain);
+    let fresh = IndexedAsteriskTargetRef::from(&fresh);
+    assert_eq!(*fresh.path_indexing, FieldIndexing::Allow);
+    assert_eq!(fresh.scheme.indexing, FieldIndexing::Allow);
+}

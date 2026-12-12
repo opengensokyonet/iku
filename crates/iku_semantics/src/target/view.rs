@@ -7,8 +7,7 @@ use iku_uri::{Authority, PathAndQuery, Scheme};
 use nitori_hetero::sum::{Sum, inject};
 
 /// The borrowed target forms supplied by ordinary HTTP, in the order of
-/// [`RequestTarget`]. An extension contributes its own view alongside
-/// this sum when its request control data is selected.
+/// [`RequestTarget`]. Extensions add alternatives after these forms.
 pub type HttpTargetRef<'a> = Sum![TargetUriRef<'a>, &'a Authority, AsteriskTargetRef<'a>];
 
 impl<'a> From<&'a RequestTarget> for HttpTargetRef<'a> {

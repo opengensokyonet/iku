@@ -1,7 +1,9 @@
 //! Request targets (RFC 9110 §7.1).
 
+mod indexed;
 mod view;
 
+pub use indexed::{IndexedAsteriskTarget, IndexedTargetUri, TargetUriIndexing};
 pub use view::{
     AsteriskTargetRef, HttpTargetRef, IndexedAsteriskTargetRef, IndexedHttpTargetRef,
     IndexedTargetUriRef, TargetUriRef,
@@ -52,9 +54,7 @@ impl TargetUri {
         authority: Option<Authority>,
         path_and_query: PathAndQuery,
     ) -> Result<Self, MissingAuthorityError> {
-        if authority.is_none() && scheme.is_http_or_https() {
-            return MissingAuthoritySnafu.fail();
-        }
+        check_authority(&scheme, authority.as_ref())?;
         Ok(Self {
             scheme,
             authority,
@@ -111,9 +111,7 @@ impl AsteriskTarget {
         scheme: Scheme,
         authority: Option<Authority>,
     ) -> Result<Self, MissingAuthorityError> {
-        if authority.is_none() && scheme.is_http_or_https() {
-            return MissingAuthoritySnafu.fail();
-        }
+        check_authority(&scheme, authority.as_ref())?;
         Ok(Self { scheme, authority })
     }
 
@@ -137,6 +135,16 @@ impl AsteriskTarget {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Snafu)]
 #[snafu(display("an http or https target URI has no authority"))]
 pub struct MissingAuthorityError;
+
+fn check_authority(
+    scheme: &Scheme,
+    authority: Option<&Authority>,
+) -> Result<(), MissingAuthorityError> {
+    if authority.is_none() && scheme.is_http_or_https() {
+        return MissingAuthoritySnafu.fail();
+    }
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests;

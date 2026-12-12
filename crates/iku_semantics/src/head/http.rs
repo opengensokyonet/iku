@@ -1,36 +1,48 @@
 //! Request forms defined by HTTP itself (RFC 9110 §7.1).
 
-use super::RequestControl;
+mod asterisk;
+mod connect;
+mod standard;
+
+pub use asterisk::{
+    Asterisk, AsteriskIndexing, AsteriskRequests, IndexedAsterisk, IndexedAsteriskRequests,
+};
+pub use connect::{
+    Connect, ConnectIndexing, ConnectRequests, IndexedConnect, IndexedConnectRequests,
+};
+pub use standard::{
+    IndexedStandard, IndexedStandardRequests, Standard, StandardIndexing, StandardRequests,
+};
+
 use crate::method::Method;
-use crate::target::{AsteriskTarget, HttpTargetRef, RequestTarget, TargetUri};
-use iku_uri::Authority;
-use nitori_hetero::sum::Alternative;
+use crate::target::RequestTarget;
+use nitori_hetero::sum::Sum;
 use snafu::Snafu;
 
-/// The method and target of an ordinary HTTP request, including OPTIONS *
-/// and CONNECT to a host and port.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct HttpRequestControl {
-    method: Method,
-    target: RequestTarget,
-}
+/// The request forms defined by HTTP itself, without indexing policies.
+pub type HttpRequestControl = Sum![Standard, Connect, Asterisk];
 
-impl RequestControl for HttpRequestControl {
-    type Target<'a> = HttpTargetRef<'a>;
+/// The request forms defined by HTTP itself, with indexing policies.
+pub type IndexedHttpRequestControl = Sum![IndexedStandard, IndexedConnect, IndexedAsterisk];
 
-    fn method(&self) -> &Method {
-        &self.method
-    }
-
-    fn target(&self) -> HttpTargetRef<'_> {
-        HttpTargetRef::from(&self.target)
-    }
-}
-
-/// Construct the request forms defined in RFC 9110. In a sum, `I` selects
-/// the alternative that supplies the HTTP request forms.
-pub trait HttpRequests<I = ()>: Sized {
-    /// Checks that the method and the target form agree.
+/// Constructs any of the three request forms defined by HTTP itself.
+///
+/// The parameters select the three alternatives when constructing a sum.
+/// A combination that supports one form uses that form's constructor.
+///
+/// ```compile_fail,E0599
+/// use iku_semantics::{head::{HttpRequests, Standard}, method::Method, target::RequestTarget};
+/// use nitori_hetero::sum::Sum;
+/// type OnlyStandard = Sum![Standard];
+/// fn request(target: RequestTarget) {
+///     let _ = OnlyStandard::new(Method::GET, target);
+/// }
+/// ```
+pub trait HttpRequests<I, J, K>:
+    StandardRequests<I> + ConnectRequests<J> + AsteriskRequests<K>
+{
+    /// Checks that the method and the target form agree. A control type with
+    /// indexing policies gives each part of the control data the Allow policy.
     ///
     /// # Errors
     ///
@@ -48,66 +60,11 @@ pub trait HttpRequests<I = ()>: Sized {
             RequestTarget::Asterisk(_) => AsteriskWithoutOptionsSnafu.fail(),
         }
     }
-
-    /// Constructs a request for a target URI.
-    ///
-    /// # Errors
-    ///
-    /// CONNECT requires the authority form.
-    fn standard(method: Method, target: TargetUri) -> Result<Self, RequestControlError>;
-
-    /// Constructs OPTIONS *.
-    fn asterisk(target: AsteriskTarget) -> Self;
-
-    /// Constructs CONNECT to the supplied authority.
-    ///
-    /// # Errors
-    ///
-    /// The authority must include a port.
-    fn connect(authority: Authority) -> Result<Self, RequestControlError>;
 }
 
-impl HttpRequests for HttpRequestControl {
-    fn standard(method: Method, target: TargetUri) -> Result<Self, RequestControlError> {
-        if method == Method::CONNECT {
-            return ConnectWithoutAuthorityFormSnafu.fail();
-        }
-        Ok(Self {
-            method,
-            target: RequestTarget::Uri(target),
-        })
-    }
-
-    fn asterisk(target: AsteriskTarget) -> Self {
-        Self {
-            method: Method::OPTIONS,
-            target: RequestTarget::Asterisk(target),
-        }
-    }
-
-    fn connect(authority: Authority) -> Result<Self, RequestControlError> {
-        if authority.port().is_none() {
-            return ConnectWithoutPortSnafu.fail();
-        }
-        Ok(Self {
-            method: Method::CONNECT,
-            target: RequestTarget::Authority(authority),
-        })
-    }
-}
-
-impl<I, S: Alternative<HttpRequestControl, I>> HttpRequests<I> for S {
-    fn standard(method: Method, target: TargetUri) -> Result<Self, RequestControlError> {
-        HttpRequestControl::standard(method, target).map(Self::inject)
-    }
-
-    fn asterisk(target: AsteriskTarget) -> Self {
-        Self::inject(HttpRequestControl::asterisk(target))
-    }
-
-    fn connect(authority: Authority) -> Result<Self, RequestControlError> {
-        HttpRequestControl::connect(authority).map(Self::inject)
-    }
+impl<S, I, J, K> HttpRequests<I, J, K> for S where
+    S: StandardRequests<I> + ConnectRequests<J> + AsteriskRequests<K>
+{
 }
 
 /// The method and request target do not agree (RFC 9110 §7.1, §9.3.6).

@@ -1,11 +1,66 @@
 //! Forward control-data access without erasing the active alternative.
 
-use super::{IntoPlain, RequestControl, ResponseControl};
+use super::{
+    IndexedRequestControl, IndexedResponseControl, IntoOwnedIndexing, IntoPlain, RequestControl,
+    ResponseControl,
+};
 use crate::{method::Method, status::StatusCode};
 use nitori_hetero::sum::{FullSum, for_sum_shapes};
 
+macro_rules! indexed_control {
+    (empty $control:ident, $empty:path) => {
+        impl $control for $empty {
+            type Indexing = Self;
+            type IndexingRef<'a> = Self;
+            type IndexingMut<'a> = Self;
+
+            fn indexing_ref(&self) -> Self::IndexingRef<'_> { match *self {} }
+            fn indexing_mut(&mut self) -> Self::IndexingMut<'_> { match *self {} }
+        }
+    };
+    (segment $control:ident: $base:ident, $krate:ident::sum::$shape:ident; $r:ident $next:ident;
+        $(($ty:ident $value:ident $variant:ident))+) => {
+        impl<$($ty: $control,)+ $r: FullSum + $control>
+            $control for $krate::sum::$shape<$($ty,)+ $r>
+        where
+            Self: $base,
+            $r::Indexing: FullSum,
+            for<'a> $r::IndexingRef<'a>: FullSum,
+            for<'a> $r::IndexingMut<'a>: FullSum,
+        {
+            type Indexing = $krate::sum::$shape<$($ty::Indexing,)+ $r::Indexing>;
+            type IndexingRef<'a> =
+                $krate::sum::$shape<$($ty::IndexingRef<'a>,)+ $r::IndexingRef<'a>> where Self: 'a;
+            type IndexingMut<'a> =
+                $krate::sum::$shape<$($ty::IndexingMut<'a>,)+ $r::IndexingMut<'a>> where Self: 'a;
+
+            fn indexing_ref(&self) -> Self::IndexingRef<'_> {
+                match self {
+                    $(Self::$variant($value) => $krate::sum::$shape::$variant($control::indexing_ref($value)),)+
+                    Self::$next(rest) => $krate::sum::$shape::$next($control::indexing_ref(rest)),
+                }
+            }
+
+            fn indexing_mut(&mut self) -> Self::IndexingMut<'_> {
+                match self {
+                    $(Self::$variant($value) => $krate::sum::$shape::$variant($control::indexing_mut($value)),)+
+                    Self::$next(rest) => $krate::sum::$shape::$next($control::indexing_mut(rest)),
+                }
+            }
+        }
+    };
+}
+
 macro_rules! control {
     (empty $empty:path) => {
+        indexed_control!(empty IndexedRequestControl, $empty);
+        indexed_control!(empty IndexedResponseControl, $empty);
+
+        impl IntoOwnedIndexing for $empty {
+            type Owned = $empty;
+            fn into_owned(self) -> Self::Owned { match self {} }
+        }
+
         impl IntoPlain for $empty {
             type Plain = $empty;
             fn into_plain(self) -> Self::Plain { match self {} }
@@ -21,6 +76,26 @@ macro_rules! control {
     };
     (segment $krate:ident::sum::$shape:ident; $r:ident $next:ident;
         $(($ty:ident $value:ident $variant:ident))+) => {
+        indexed_control!(segment IndexedRequestControl: RequestControl, $krate::sum::$shape; $r $next;
+            $(($ty $value $variant))+);
+        indexed_control!(segment IndexedResponseControl: ResponseControl, $krate::sum::$shape; $r $next;
+            $(($ty $value $variant))+);
+
+        impl<$($ty: IntoOwnedIndexing,)+ $r: FullSum + IntoOwnedIndexing>
+            IntoOwnedIndexing for $krate::sum::$shape<$($ty,)+ $r>
+        where
+            $r::Owned: FullSum,
+        {
+            type Owned = $krate::sum::$shape<$($ty::Owned,)+ $r::Owned>;
+
+            fn into_owned(self) -> Self::Owned {
+                match self {
+                    $(Self::$variant($value) => $krate::sum::$shape::$variant($value.into_owned()),)+
+                    Self::$next(rest) => $krate::sum::$shape::$next(rest.into_owned()),
+                }
+            }
+        }
+
         impl<$($ty: IntoPlain,)+ $r: FullSum + IntoPlain>
             IntoPlain for $krate::sum::$shape<$($ty,)+ $r>
         where

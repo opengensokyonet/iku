@@ -16,6 +16,14 @@ Each package has its own documentation in its `src/lib.rs`; `cargo doc --workspa
 
 No package uses the standard library; all need `alloc`.
 
+## Request and response heads
+
+`HeadTypes` selects the request control data, response control data and ordinary field line for a pair of heads. The HTTP request forms are alternatives in one flat sum. For example, a selection with extended CONNECT uses `Sum![Standard, Connect, Asterisk, ExtendedConnect]` for plain requests and `Sum![IndexedStandard, IndexedConnect, IndexedAsterisk, IndexedExtendedConnect]` for requests with compression policies. Extended CONNECT adds no response form. The corresponding status values are `StatusCode` and `WithIndexing<StatusCode>`.
+
+Import the constructor trait for the form you need, such as `StandardRequests` for `standard`. The `HttpRequests::new` constructor accepts a method and a request target when all the ordinary HTTP forms are available. Constructing indexed control data from plain values allows indexing by default. To supply policies explicitly, use the corresponding indexed trait, such as `IndexedStandardRequests` for `standard_with_indexing_policy`.
+
+On indexed control data, `indexing_ref()` borrows the policies, `indexing_mut()` lets you change them individually, and `indexing()` copies them. Both borrowed views support `IntoOwnedIndexing::into_owned`. Keep the indexed head when forwarding with compression. Converting an entire head with `try_into_plain()` drops the policies and joins repeated Cookie lines.
+
 ## Development
 
 Install [rustup](https://rustup.rs/). The repository pins `nightly-2026-11-25` with rustfmt, Clippy and the `x86_64-unknown-none` target in `rust-toolchain.toml`, the toolchain that the other Open Gensokyo Network repositories use; run commands from the repository root so rustup selects this toolchain. `iku_capsule` uses the nightly feature `impl_trait_in_assoc_type`, which crates that define `nitori_call` operations enable; the other packages use none. Packages remain unpublished (`publish = false`).

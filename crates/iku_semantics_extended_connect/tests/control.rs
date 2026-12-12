@@ -1,17 +1,20 @@
 use iku_semantics::{
     field::{FieldLineWithoutIndexing, FieldSection},
-    head::{HeadTypes, HttpRequestControl, HttpRequests, RequestHead},
+    head::{
+        Asterisk, Connect, ConnectRequests, HeadTypes, HttpRequestControl, RequestHead, Standard,
+        StandardRequests,
+    },
     method::Method,
     protocol::Protocol,
     status::StatusCode,
-    target::{HttpTargetRef, RequestTarget, TargetUri, TargetUriRef},
+    target::{TargetUri, TargetUriRef},
 };
 use iku_semantics_extended_connect::{ExtendedConnect, ExtendedConnectRequests};
 use iku_uri::{Authority, PathAndQuery, Scheme};
-use nitori_hetero::sum::{Sum, Sum2, get};
+use nitori_hetero::sum::{Sum, Sum4, get};
 
 enum Selected {}
-type Control = Sum![HttpRequestControl, ExtendedConnect];
+type Control = Sum![Standard, Connect, Asterisk, ExtendedConnect];
 impl HeadTypes for Selected {
     type RequestControl = Control;
     type ResponseControl = StatusCode;
@@ -37,7 +40,7 @@ fn the_selected_request_form_determines_the_borrowed_view() {
     assert_eq!(request.method(), &Method::CONNECT);
     let extended = get::<ExtendedConnect, _, _>(&request.control).unwrap();
     assert_eq!(extended.protocol, protocol);
-    let Sum2::V1(view) = request.target() else {
+    let Sum4::V3(view) = request.target() else {
         panic!()
     };
     assert!(core::ptr::eq(view.scheme, extended.target.scheme()));
@@ -55,10 +58,10 @@ fn the_selected_request_form_determines_the_borrowed_view() {
         fields: FieldSection::new(),
     };
     assert_eq!(ordinary.method(), &Method::GET);
-    let Sum2::V0(view) = ordinary.target() else {
+    let Sum4::V0(view) = ordinary.target() else {
         panic!()
     };
-    assert_eq!(view, HttpTargetRef::from(&RequestTarget::Uri(target())));
+    assert_eq!(view, TargetUriRef::from(&target()));
 }
 
 #[test]
@@ -66,17 +69,22 @@ fn ordinary_connect_still_requires_authority_form_with_a_port() {
     assert!(Control::standard(Method::CONNECT, target()).is_err());
     assert!(Control::connect(Authority::new(b"example.org").unwrap()).is_err());
     let connect = Control::connect(Authority::new(b"example.org:443").unwrap()).unwrap();
-    assert!(matches!(connect, Sum2::V0(_)));
+    assert!(matches!(connect, Sum4::V1(_)));
 }
 
 mod conversion {
     use super::*;
     use iku_semantics::{
-        field::{FieldIndexing, FieldLine, FieldName, FieldValue, FieldValueError},
+        field::{FieldIndexing, FieldLine, FieldName, FieldValue, FieldValueError, WithIndexing},
         head::{
-            IndexedHeadTypes, IntoPlain, PlainHeadError, RequestControl, ResponseControl,
-            ResponseHead,
+            IndexedAsterisk, IndexedConnect, IndexedHeadTypes, IndexedRequestControl,
+            IndexedResponseControl, IndexedResponses, IndexedStandard, IntoOwnedIndexing,
+            IntoPlain, PlainHeadError, RequestControl, ResponseControl, ResponseHead,
         },
+    };
+
+    use iku_semantics_extended_connect::{
+        ExtendedConnectIndexing, IndexedExtendedConnect, IndexedExtendedConnectRequests,
     };
 
     // Exercise a downstream control type that doesn't implement Clone.
@@ -118,9 +126,15 @@ mod conversion {
     }
 
     enum Indexed {}
+    type IndexedControl = Sum![
+        IndexedStandard,
+        IndexedConnect,
+        IndexedAsterisk,
+        IndexedExtendedConnect
+    ];
     impl HeadTypes for Indexed {
-        type RequestControl = Sum![Marked<HttpRequestControl>, Marked<ExtendedConnect>];
-        type ResponseControl = Marked<StatusCode>;
+        type RequestControl = IndexedControl;
+        type ResponseControl = WithIndexing<StatusCode>;
         type FieldLine = FieldLine;
     }
     impl IndexedHeadTypes for Indexed {
@@ -149,10 +163,10 @@ mod conversion {
 
     fn response(last: &'static str) -> ResponseHead<Indexed> {
         ResponseHead {
-            control: Marked {
-                data: StatusCode::new(200).unwrap(),
-                policy: FieldIndexing::NoInsert,
-            },
+            control: WithIndexing::response_with_indexing_policy(WithIndexing {
+                value: StatusCode::new(200).unwrap(),
+                indexing: FieldIndexing::NoInsert,
+            }),
             fields: cookies(last),
         }
     }
@@ -160,16 +174,38 @@ mod conversion {
     #[test]
     fn both_heads_infer_the_plain_types_and_keep_the_request_form() {
         let protocol = Protocol::from_static("websocket").unwrap();
-        let request = RequestHead::<Indexed> {
-            control: Sum2::V1(Marked {
-                data: ExtendedConnect::extended_connect(protocol.clone(), target()),
-                policy: FieldIndexing::Never,
-            }),
+        let mut request = RequestHead::<Indexed> {
+            control: IndexedControl::extended_connect_with_indexing_policy(
+                FieldIndexing::Never,
+                WithIndexing {
+                    value: protocol.clone(),
+                    indexing: FieldIndexing::NoInsert,
+                },
+                target().into(),
+            ),
             fields: cookies("b=2"),
         };
+        let Sum4::V3(policies) = request.control.indexing_mut() else {
+            panic!()
+        };
+        *policies.path_and_query = FieldIndexing::Never;
+        *policies.authority.unwrap() = FieldIndexing::NoInsert;
+        assert_eq!(
+            request.control.indexing_ref().into_owned(),
+            Sum4::V3(ExtendedConnectIndexing {
+                method: FieldIndexing::Never,
+                protocol: FieldIndexing::NoInsert,
+                scheme: FieldIndexing::Allow,
+                authority: Some(FieldIndexing::NoInsert),
+                path_and_query: FieldIndexing::Never,
+            }),
+        );
+        assert!(
+            matches!(request.target(), Sum4::V3(t) if t.into_plain() == TargetUriRef::from(&target()))
+        );
         let request = request.try_into_plain().unwrap();
         assert_eq!(request.method(), &Method::CONNECT);
-        assert!(matches!(request.target(), Sum2::V1(t) if t == TargetUriRef::from(&target())));
+        assert!(matches!(request.target(), Sum4::V3(t) if t == TargetUriRef::from(&target())));
         assert_eq!(
             get::<ExtendedConnect, _, _>(&request.control)
                 .unwrap()
@@ -177,15 +213,21 @@ mod conversion {
             protocol
         );
         check_fields(&request.fields);
-        let response = response("b=2").try_into_plain().unwrap();
+        let mut response = response("b=2");
+        assert_eq!(response.control.indexing(), FieldIndexing::NoInsert);
+        *response.control.indexing_mut() = FieldIndexing::Never;
+        let response = response.try_into_plain().unwrap();
         assert_eq!(response.status().get(), 200);
         check_fields(&response.fields);
     }
 
     #[test]
     fn target_and_plain_control_keep_an_alternative_in_the_tail() {
-        use nitori_hetero::sum::inject;
-        type Http = Marked<HttpRequestControl>;
+        use nitori_hetero::{
+            position::{In, Next},
+            sum::inject,
+        };
+        type Http = Marked<Standard>;
         type Long = Sum![
             Http,
             Http,
@@ -203,13 +245,59 @@ mod conversion {
         });
         assert_eq!(control.method(), &Method::CONNECT);
         let views = control.target();
-        let view = get::<TargetUriRef<'_>, _, _>(&views).unwrap();
+        let view = get::<TargetUriRef<'_>, Next<In<6>>, _>(&views).unwrap();
         assert_eq!(*view, TargetUriRef::from(&target()));
         let plain = control.into_plain();
         assert_eq!(
             get::<ExtendedConnect, _, _>(&plain).unwrap().protocol,
             protocol
         );
+    }
+
+    #[test]
+    fn borrowed_and_owned_policies_keep_the_alternative_in_the_tail() {
+        use nitori_hetero::{
+            position::{In, Next},
+            sum::{Sum1, Sum7},
+        };
+        type Long = Sum![
+            IndexedStandard,
+            IndexedStandard,
+            IndexedStandard,
+            IndexedStandard,
+            IndexedStandard,
+            IndexedStandard,
+            IndexedStandard,
+            IndexedExtendedConnect
+        ];
+        type Last = Next<In<6>>;
+
+        let mut control =
+            Long::extended_connect(Protocol::from_static("websocket").unwrap(), target());
+        let before = control.indexing_ref().into_owned();
+        assert_eq!(
+            get::<ExtendedConnectIndexing, Last, _>(&before),
+            Some(&ExtendedConnectIndexing {
+                method: FieldIndexing::Allow,
+                protocol: FieldIndexing::Allow,
+                scheme: FieldIndexing::Allow,
+                authority: Some(FieldIndexing::Allow),
+                path_and_query: FieldIndexing::Allow,
+            }),
+        );
+        let mut view = control.indexing_mut();
+        let Sum1::Next(Sum7::V6(policies)) = &mut view else {
+            panic!()
+        };
+        *policies.protocol = FieldIndexing::Never;
+        let after = view.into_owned();
+        assert_eq!(
+            get::<ExtendedConnectIndexing, Last, _>(&after)
+                .unwrap()
+                .protocol,
+            FieldIndexing::Never,
+        );
+        assert_eq!(after, control.indexing().into_owned());
     }
 
     #[test]
@@ -243,10 +331,7 @@ mod conversion {
     #[test]
     fn both_heads_report_a_trailing_empty_cookie_when_converted() {
         let request = RequestHead::<Indexed> {
-            control: Sum2::V0(Marked {
-                data: HttpRequestControl::standard(Method::GET, target()).unwrap(),
-                policy: FieldIndexing::Allow,
-            }),
+            control: IndexedControl::standard(Method::GET, target()).unwrap(),
             fields: cookies(""),
         };
         assert_eq!(request.fields.len(), 4);

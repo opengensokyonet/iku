@@ -3,7 +3,9 @@ use crate::field::{FieldLineWithoutIndexing, FieldName, FieldValue, PlainFieldLi
 use crate::target::{AsteriskTarget, HttpTargetRef, RequestTarget, TargetUri, TargetUriRef};
 use bytes::Bytes;
 use iku_uri::{Authority, PathAndQuery, Scheme};
-use nitori_hetero::sum::{Sum, Sum2};
+use nitori_hetero::sum::{Sum, Sum4};
+
+mod indexing;
 
 fn uri() -> RequestTarget {
     RequestTarget::Uri(
@@ -240,19 +242,19 @@ impl RequestControl for Other {
 
 #[test]
 fn constructing_http_requests_in_a_sum_preserves_the_target_view() {
-    type Control = Sum![Other, HttpRequestControl];
+    type Control = Sum![Other, Standard, Connect, Asterisk];
     let control = Control::new(Method::GET, uri()).unwrap();
     assert_eq!(control.method(), &Method::GET);
-    let Sum2::V1(target) = control.target() else {
+    let Sum4::V1(target) = control.target() else {
         panic!()
     };
-    assert_eq!(target, HttpTargetRef::from(&uri()));
-    let RequestTarget::Uri(target) = uri() else {
+    let RequestTarget::Uri(uri) = uri() else {
         unreachable!()
     };
-    let other: Control = Sum2::V0(Other(target.clone()));
-    let Sum2::V0(view) = other.target() else {
+    assert_eq!(target, TargetUriRef::from(&uri));
+    let other: Control = Sum4::V0(Other(uri.clone()));
+    let Sum4::V0(view) = other.target() else {
         panic!()
     };
-    assert_eq!(view, TargetUriRef::from(&target));
+    assert_eq!(view, TargetUriRef::from(&uri));
 }

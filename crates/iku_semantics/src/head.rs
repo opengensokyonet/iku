@@ -5,11 +5,20 @@
 //! request targets can occur. A head does not include content or trailers.
 
 mod http;
+mod indexing;
 mod plain;
+mod response;
 mod sum;
 
-pub use http::{HttpRequestControl, HttpRequests, RequestControlError};
+pub use http::{
+    Asterisk, AsteriskIndexing, AsteriskRequests, Connect, ConnectIndexing, ConnectRequests,
+    HttpRequestControl, HttpRequests, IndexedAsterisk, IndexedAsteriskRequests, IndexedConnect,
+    IndexedConnectRequests, IndexedHttpRequestControl, IndexedStandard, IndexedStandardRequests,
+    RequestControlError, Standard, StandardIndexing, StandardRequests,
+};
+pub use indexing::{IndexedRequestControl, IndexedResponseControl, IntoOwnedIndexing};
 pub use plain::{IntoPlain, PlainHeadError};
+pub use response::{IndexedResponses, ResponseControl, Responses};
 
 use crate::field::{Field, FieldSection};
 use crate::method::Method;
@@ -44,18 +53,6 @@ pub trait RequestControl {
 
     /// The request target.
     fn target(&self) -> Self::Target<'_>;
-}
-
-/// The control data of a response.
-pub trait ResponseControl {
-    /// The response status code.
-    fn status(&self) -> StatusCode;
-}
-
-impl ResponseControl for StatusCode {
-    fn status(&self) -> StatusCode {
-        *self
-    }
 }
 
 /// A request's control data and ordinary header fields.
