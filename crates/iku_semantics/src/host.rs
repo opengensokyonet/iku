@@ -1,6 +1,6 @@
 //! The `Host` field (RFC 9110 §7.2).
 
-use crate::field::{Field, FieldName, FieldSection, FieldValue};
+use crate::field::{Field, FieldName, FieldSection, FieldValue, IndexedFieldLine, WithIndexing};
 use bytes::{Buf, Bytes};
 use core::{
     fmt,
@@ -66,16 +66,39 @@ impl HostField {
     /// [`HostFieldError`] if there are several `Host` lines or the value is not
     /// an authority.
     pub fn from_fields<L: Field>(fields: &FieldSection<L>) -> Result<Option<Self>, HostFieldError> {
+        Self::from_fields_with(fields, |value, _| value)
+    }
+
+    /// Reads the `Host` line and its indexing policy. An empty line still
+    /// has a value and a policy. Returns `None` when there is no line.
+    ///
+    /// # Errors
+    ///
+    /// As [`HostField::from_fields`].
+    pub fn from_indexed_fields<L: IndexedFieldLine>(
+        fields: &FieldSection<L>,
+    ) -> Result<Option<WithIndexing<Self>>, HostFieldError> {
+        Self::from_fields_with(fields, |value, line| WithIndexing {
+            value,
+            indexing: *line.indexing_policy(),
+        })
+    }
+
+    fn from_fields_with<L: Field, T>(
+        fields: &FieldSection<L>,
+        finish: impl FnOnce(Self, &L) -> T,
+    ) -> Result<Option<T>, HostFieldError> {
         let name = FieldName::HOST;
-        let mut values = fields.get_all(&name);
-        let Some(value) = values.next() else {
+        let mut lines = fields.iter().filter(|line| line.name() == &name);
+        let Some(line) = lines.next() else {
             return Ok(None);
         };
-        if values.next().is_some() {
+        if lines.next().is_some() {
             return RepeatedSnafu.fail();
         }
-        let mut buf = value.as_buf();
-        Self::from_data(buf.copy_to_bytes(buf.remaining())).map(Some)
+        let mut buf = line.value().as_buf();
+        let value = Self::from_data(buf.copy_to_bytes(buf.remaining()))?;
+        Ok(Some(finish(value, line)))
     }
 }
 

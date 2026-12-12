@@ -73,9 +73,11 @@ dependencies = [
  "bytes",
  "iku_pseudo_headers",
  "iku_semantics",
+ "iku_semantics_extended_connect",
  "iku_uri",
  "nitori_bytes",
  "nitori_hetero",
+ "snafu",
 ]
 
 [[package]]

@@ -9,13 +9,17 @@ use nitori_bytes::AsBuf;
 use nitori_hetero::list::List;
 
 mod collector;
+mod control;
 mod path;
+mod request;
 
 pub use collector::{
     DuplicatePseudoHeaderNameError, PseudoHeaderCollector, PseudoHeaderList,
     PseudoHeaderValueError, ReadPseudoHeaderError, ReadPseudoHeaderList, StorageFor, Uniform,
 };
+pub use control::IntoRequestControlError;
 pub use path::Path;
+pub use request::{MissingStatusError, RequestPseudoHeaders, RequestPseudoHeadersError};
 
 /// The message direction in which a pseudo-header is allowed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

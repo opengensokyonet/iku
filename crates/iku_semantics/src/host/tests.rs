@@ -171,3 +171,130 @@ fn host_equality_does_not_require_comparable_storage() {
     assert_eq!(a, b);
     assert_eq!(hash_writes(&a), hash_writes(&b));
 }
+
+#[test]
+fn indexed_host_uses_its_own_policy_and_shares_its_bytes() {
+    use crate::field::FieldIndexing::{Allow, Never, NoInsert};
+
+    let raw = Bytes::from(b"NEWS.Example:00443".to_vec());
+    let fields: FieldSection = [
+        FieldLine::with_indexing_policy(
+            FieldName::TE,
+            FieldValue::from_static("trailers").unwrap(),
+            Never,
+        ),
+        FieldLine::with_indexing_policy(
+            FieldName::HOST,
+            FieldValue::new(raw.clone()).unwrap(),
+            NoInsert,
+        ),
+        FieldLine::with_indexing_policy(
+            FieldName::CONTENT_LENGTH,
+            FieldValue::from_static("0").unwrap(),
+            Allow,
+        ),
+    ]
+    .into_iter()
+    .collect();
+
+    let host = HostField::from_indexed_fields(&fields).unwrap().unwrap();
+    assert_eq!(host.indexing, NoInsert);
+    let authority = host.value.authority().unwrap();
+    assert_eq!(authority.host_bytes(), b"NEWS.Example");
+    assert!(core::ptr::eq(authority.host_bytes(), &raw[..12]));
+    assert_eq!(authority.port(), Some(443));
+}
+
+#[test]
+fn indexed_host_distinguishes_absence_from_an_empty_value() {
+    use crate::field::FieldIndexing::Never;
+
+    let mut fields = FieldSection::new();
+    fields.append(FieldLine::with_indexing_policy(
+        FieldName::TE,
+        FieldValue::from_static("trailers").unwrap(),
+        Never,
+    ));
+    assert_eq!(HostField::from_indexed_fields(&fields), Ok(None));
+
+    fields.append(FieldLine::with_indexing_policy(
+        FieldName::HOST,
+        FieldValue::from_static("").unwrap(),
+        Never,
+    ));
+    assert_eq!(
+        HostField::from_indexed_fields(&fields),
+        Ok(Some(WithIndexing {
+            value: HostField::Empty,
+            indexing: Never,
+        })),
+    );
+}
+
+#[test]
+fn indexed_host_checks_for_repeats_before_validating_values() {
+    use crate::field::FieldIndexing::{Allow, Never};
+
+    let mut fields = FieldSection::new();
+    fields.append(FieldLine::with_indexing_policy(
+        FieldName::HOST,
+        FieldValue::from_static("user@host").unwrap(),
+        Never,
+    ));
+    assert!(matches!(
+        HostField::from_indexed_fields(&fields),
+        Err(HostFieldError::InvalidAuthority {
+            source: AuthorityError::Userinfo { .. },
+        }),
+    ));
+
+    fields.append(FieldLine::with_indexing_policy(
+        FieldName::TE,
+        FieldValue::from_static("trailers").unwrap(),
+        Allow,
+    ));
+    fields.append(FieldLine::with_indexing_policy(
+        FieldName::HOST,
+        FieldValue::from_static("host").unwrap(),
+        Allow,
+    ));
+    assert_eq!(
+        HostField::from_indexed_fields(&fields),
+        Err(HostFieldError::Repeated),
+    );
+}
+
+#[test]
+fn indexed_host_accepts_a_segmented_field_value() {
+    use crate::field::FieldIndexing::Never;
+
+    let first = Bytes::from_static(b"Example.");
+    let second = Bytes::from_static(b"COM:0080");
+    let value = FieldValue::new(first.chain(second)).unwrap();
+    let mut fields = FieldSection::new();
+    fields.append(FieldLine::with_indexing_policy(
+        FieldName::HOST,
+        value,
+        Never,
+    ));
+    let host = HostField::from_indexed_fields(&fields).unwrap().unwrap();
+
+    assert_eq!(host.indexing, Never);
+    let authority = host.value.authority().unwrap();
+    assert_eq!(authority.host_bytes(), b"Example.COM");
+    assert_eq!(authority.port(), Some(80));
+    assert_eq!(host.value.to_field_value().as_bytes(), b"example.com:80");
+}
+
+#[test]
+fn plain_host_needs_only_a_plain_field_line() {
+    use crate::field::{FieldLineWithoutIndexing, PlainFieldLine};
+
+    let mut fields = FieldSection::new();
+    fields.append(FieldLineWithoutIndexing::new(
+        FieldName::HOST,
+        FieldValue::from_static("example.com").unwrap(),
+    ));
+    let host = HostField::from_fields(&fields).unwrap().unwrap();
+    assert_eq!(host.authority().unwrap().host_bytes(), b"example.com");
+}

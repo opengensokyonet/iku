@@ -25,15 +25,16 @@ pub trait StorageFor<F: PseudoHeader> {
 }
 
 /// Uses the same storage type for every pseudo-header field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Uniform<D>(PhantomData<fn() -> D>);
 
 impl<F: PseudoHeader, D: AsBuf> StorageFor<F> for Uniform<D> {
     type Data = D;
 }
 
-type Data<F, S> = <S as StorageFor<F>>::Data;
+pub(crate) type Data<F, S> = <S as StorageFor<F>>::Data;
 type Value<F, S> = <F as PseudoHeader>::Value<Data<F, S>>;
-type Cell<F, S> = Slot<F, Data<F, S>>;
+pub(crate) type Cell<F, S> = Slot<F, Data<F, S>>;
 
 /// A slot for one pseudo-header marker in a flat list.
 #[doc(hidden)]

@@ -21,6 +21,7 @@ nitori_bytes = { version = "0.0.0", git = "https://github.com/opengensokyonet/ni
 nitori_hetero = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "d33b72af6adc3d0e55616aa09ef3b7d5d35aac71", default-features = false }
 iku_pseudo_headers = { path = "crates/iku_pseudo_headers" }
 iku_semantics = { path = "crates/iku_semantics" }
+iku_semantics_extended_connect = { path = "crates/iku_semantics_extended_connect" }
 iku_structured_fields = { path = "crates/iku_structured_fields" }
 iku_uri = { path = "crates/iku_uri" }
 bytes = { version = "1.12.1", default-features = false }

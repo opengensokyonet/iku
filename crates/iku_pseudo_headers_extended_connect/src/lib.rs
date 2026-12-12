@@ -3,6 +3,10 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod control;
+mod request;
+pub use request::{ExtendedConnect, RequestError};
+
 use iku_pseudo_headers::{PseudoHeader, PseudoHeaderKind, PseudoHeadersPart};
 use iku_semantics::protocol::Protocol;
 use nitori_bytes::AsBuf;

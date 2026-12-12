@@ -28,7 +28,9 @@ On indexed control data, `indexing_ref()` borrows the policies, `indexing_mut()`
 
 ## Pseudo-header values
 
-Select a flat list of pseudo-header markers for `PseudoHeaderCollector`. The base part declares the HTTP fields. The extended CONNECT part contributes only `:protocol`. Each occupied slot holds a checked value and its indexing policy. The collector checks the name, direction, repetition and syntax of each field. The request form determines which combinations of fields are allowed.
+Select a flat list of pseudo-header markers for `PseudoHeaderCollector`. The base part declares the HTTP fields. The extended CONNECT part contributes only `:protocol`. Each occupied slot holds a checked value and its indexing policy. The collector checks the name, direction, repetition and syntax of each field. Once the section is complete, pass the collector to `Part::request` in the selected package. With extended CONNECT enabled the result is a sum of the base request forms and extended CONNECT. An absent `:protocol` delegates to the base rules. For a response, use the base part's `Part::response` with either selection.
+
+For values stored in `Bytes`, `into_control` builds indexed request control data. The HTTP version checks `Host` against `:authority` before the conversion. `HostField::from_indexed_fields` retains the policy of the actual line. Pass the checked host authority with its policy as a fallback when appropriate. An explicit `:authority` always keeps its own policy. An ordinary CONNECT must supply `:authority` with a port.
 
 The default storage is `Uniform<Bytes>`. Implement `StorageFor<F>` to choose the storage of each marker `F` separately. A field decoder takes one complete value from a direct in-memory receiver, replacing it with its default value even on a syntax error. The caller supplies the field boundary. Storage can include borrowed slices and segmented buffers implementing `AsBuf`.
 
