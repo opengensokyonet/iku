@@ -336,6 +336,10 @@ impl<'a> HeadTypes for BorrowedMethods<'a> {
 
 #[test]
 fn request_head_borrows_methods_through_the_active_alternative() {
+    fn read<C: RequestControl>(control: &C) -> (&Method<C::MethodData>, C::Target<'_>) {
+        (control.method(), control.target())
+    }
+
     let input = *b"PATCH";
     let RequestTarget::Uri(target) = uri() else {
         unreachable!()
@@ -351,18 +355,32 @@ fn request_head_borrows_methods_through_the_active_alternative() {
     let Sum2::V0(control) = &head.control else {
         panic!()
     };
-    assert!(ptr::eq(head.method(), &control.method));
-    assert!(ptr::eq(head.method().as_bytes(), input.as_slice()));
-    assert!(matches!(head.target(), Sum2::V0(_)));
+    let (method, target) = read(&head);
+    assert!(ptr::eq(method, &control.method));
+    assert!(ptr::eq(method.as_bytes(), input.as_slice()));
+    let Sum2::V0(target) = target else {
+        panic!("expected the target URI");
+    };
+    assert!(ptr::eq(target.scheme, control.target.scheme()));
+    assert!(ptr::eq(
+        target.path_and_query,
+        control.target.path_and_query()
+    ));
 
     head.control = Sum2::V1(FixedConnect {
         authority: Authority::new(b"example.com:443").unwrap(),
         storage: PhantomData,
     });
-    let fixed: &Method<&[u8]> = head.method();
+    let (fixed, target) = read(&head);
     assert_eq!(fixed, &Method::CONNECT);
     assert!(ptr::eq(fixed.as_bytes(), Method::CONNECT.as_bytes()));
-    assert!(matches!(head.target(), Sum2::V1(_)));
+    let Sum2::V1(target) = target else {
+        panic!("expected the CONNECT authority");
+    };
+    let Sum2::V1(control) = &head.control else {
+        unreachable!()
+    };
+    assert!(ptr::eq(target, &control.authority));
 }
 
 #[test]

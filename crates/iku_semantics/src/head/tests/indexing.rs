@@ -1,5 +1,5 @@
 use super::*;
-use crate::field::{FieldIndexing, WithIndexing};
+use crate::field::{FieldIndexing, FieldLine, IndexedFieldLine, WithIndexing};
 use crate::target::{IndexedAsteriskTarget, IndexedTargetUri};
 use FieldIndexing::{Allow, Never, NoInsert};
 use nitori_hetero::sum::{Sum1, Sum2, Sum3};
@@ -160,4 +160,85 @@ fn indexed_responses_keep_the_status_and_the_selected_alternative() {
         <Sum![Indexed]>::response(status).indexing(),
         Sum1::V0(Allow)
     );
+}
+
+fn marked_fields() -> FieldSection {
+    [FieldLine::with_indexing_policy(
+        FieldName::TE,
+        FieldValue::from_static("trailers").unwrap(),
+        Never,
+    )]
+    .into_iter()
+    .collect()
+}
+
+#[test]
+fn request_head_edits_only_the_control_policy() {
+    struct RequestTypes<'a>(PhantomData<&'a [u8]>);
+
+    impl<'a> HeadTypes for RequestTypes<'a> {
+        type RequestControl = BorrowedMethod<'a>;
+        type ResponseControl = StatusCode;
+        type FieldLine = FieldLine;
+    }
+
+    fn update<'a>(
+        control: &'a mut impl IndexedRequestControl<IndexingMut<'a> = &'a mut FieldIndexing>,
+    ) {
+        *control.indexing_mut() = NoInsert;
+    }
+
+    let input = *b"PATCH";
+    let RequestTarget::Uri(target) = uri() else {
+        unreachable!()
+    };
+    let original_fields = marked_fields();
+    let mut head = RequestHead::<RequestTypes<'_>> {
+        control: BorrowedMethod {
+            policy: Allow,
+            method: Method::new(input.as_slice()).unwrap(),
+            target,
+        },
+        fields: original_fields.clone(),
+    };
+
+    assert!(ptr::eq(head.indexing_ref(), &head.control.policy));
+    update(&mut head);
+    assert_eq!(head.indexing(), NoInsert);
+    assert_eq!(head.control.policy, NoInsert);
+    assert!(ptr::eq(head.method().as_bytes(), input.as_slice()));
+    assert_eq!(head.fields(), &original_fields);
+}
+
+#[test]
+fn response_head_edits_only_the_status_policy() {
+    enum ResponseTypes {}
+
+    impl HeadTypes for ResponseTypes {
+        type RequestControl = HttpRequestControl;
+        type ResponseControl = WithIndexing<StatusCode>;
+        type FieldLine = FieldLine;
+    }
+
+    fn update<'a>(
+        control: &'a mut impl IndexedResponseControl<IndexingMut<'a> = &'a mut FieldIndexing>,
+    ) -> StatusCode {
+        let status = control.status();
+        *control.indexing_mut() = NoInsert;
+        status
+    }
+
+    let status = StatusCode::new(204).unwrap();
+    let original_fields = marked_fields();
+    let mut head = ResponseHead::<ResponseTypes> {
+        control: marked(status, Allow),
+        fields: original_fields.clone(),
+    };
+
+    assert!(ptr::eq(head.indexing_ref(), &head.control.indexing));
+    assert_eq!(update(&mut head), status);
+    assert_eq!(head.indexing(), NoInsert);
+    assert_eq!(head.control.indexing, NoInsert);
+    assert_eq!(head.status(), status);
+    assert_eq!(head.fields(), &original_fields);
 }

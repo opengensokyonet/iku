@@ -78,11 +78,27 @@ pub struct ResponseHead<T: HeadTypes> {
 impl<T: HeadTypes> RequestHead<T> {
     /// The method of the active request form.
     pub fn method(&self) -> &Method<<T::RequestControl as RequestControl>::MethodData> {
-        self.control.method()
+        RequestControl::method(self)
     }
 
     /// The target of the active request form.
     pub fn target(&self) -> <T::RequestControl as RequestControl>::Target<'_> {
+        RequestControl::target(self)
+    }
+}
+
+impl<T: HeadTypes> RequestControl for RequestHead<T> {
+    type MethodData = <T::RequestControl as RequestControl>::MethodData;
+    type Target<'a>
+        = <T::RequestControl as RequestControl>::Target<'a>
+    where
+        Self: 'a;
+
+    fn method(&self) -> &Method<Self::MethodData> {
+        self.control.method()
+    }
+
+    fn target(&self) -> Self::Target<'_> {
         self.control.target()
     }
 }
@@ -90,6 +106,12 @@ impl<T: HeadTypes> RequestHead<T> {
 impl<T: HeadTypes> ResponseHead<T> {
     /// The response status code.
     pub fn status(&self) -> StatusCode {
+        ResponseControl::status(self)
+    }
+}
+
+impl<T: HeadTypes> ResponseControl for ResponseHead<T> {
+    fn status(&self) -> StatusCode {
         self.control.status()
     }
 }

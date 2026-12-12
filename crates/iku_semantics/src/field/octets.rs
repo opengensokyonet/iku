@@ -46,6 +46,13 @@ macro_rules! field_octets {
             }
         }
 
+        /// Borrows the original storage without copying or revalidating it.
+        impl<'a, D: AsBuf> From<&'a $field<D>> for $field<&'a D> {
+            fn from(field: &'a $field<D>) -> Self {
+                Self(&field.0)
+            }
+        }
+
         impl<D: AsBuf> $field<D> {
             /// Borrows the complete sequence when the cursor can yield a slice.
             /// For segmented storage, use [`AsBuf::as_buf`].

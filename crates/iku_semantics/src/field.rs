@@ -10,6 +10,9 @@
 //!   their order, with repeated names kept.
 //! - [`list`]: the members of a list-based field value (§5.6.1).
 //!
+//! Use [`Field`] when a line stores its checked name and value directly.
+//! [`FieldView`] also supports lines that produce checked wrappers on demand.
+//!
 //! [`FieldName::from_lowercase`] and [`FieldValue::new`] validate the bytes
 //! in place. The storage can lend a new cursor for each read through
 //! [`nitori_bytes::AsBuf`], even when the field spans several chunks.
@@ -37,6 +40,7 @@ mod name;
 pub(crate) mod octets;
 mod section;
 mod value;
+mod view;
 
 pub use line::{
     Field, FieldIndexing, FieldLine, FieldLineWithoutIndexing, IndexedFieldLine, IndexedFields,
@@ -45,3 +49,4 @@ pub use line::{
 pub use name::{FieldName, FieldNameError, LowercaseFieldNameError};
 pub use section::{FieldSection, SetCookieNotCombinableError};
 pub use value::{ControlCharacter, FieldValue, FieldValueError};
+pub use view::FieldView;
