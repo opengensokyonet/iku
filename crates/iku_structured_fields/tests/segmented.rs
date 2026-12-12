@@ -111,3 +111,25 @@ fn readers_only_need_field_access_and_keep_line_and_byte_offsets() {
             .eq(entries.iter().map(|(key, value)| (key, value)))
     );
 }
+
+#[test]
+fn bytes_backed_segments_share_the_ranges_kept_by_the_parser() {
+    use bytes::Bytes;
+    use iku_structured_fields::BareItem;
+
+    let mut first = Bytes::from(b"_token;".to_vec());
+    first.advance(1);
+    let second = Bytes::from(b"key=\"value\"".to_vec());
+    let input = FieldValue::new(first.clone().chain(second.clone())).unwrap();
+    let parsed = Item::from_field_value(&input).unwrap();
+    drop(input);
+    let BareItem::Token(token) = parsed.bare_item() else {
+        panic!()
+    };
+    let (key, BareItem::String(text)) = parsed.parameters().iter().next().unwrap() else {
+        panic!()
+    };
+    assert!(std::ptr::eq(token.as_str().as_bytes(), &first[..5]));
+    assert!(std::ptr::eq(key.as_str().as_bytes(), &second[..3]));
+    assert!(std::ptr::eq(text.as_str().as_bytes(), &second[5..10]));
+}

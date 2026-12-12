@@ -105,7 +105,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "nitori_bytes"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=9fe0d8068e7571e2ddc77877c113772503abaff9#9fe0d8068e7571e2ddc77877c113772503abaff9"
+source = "git+https://github.com/opengensokyonet/nitori?rev=c6c9960ad1ecf693be4b3030b82e290b12fd7821#c6c9960ad1ecf693be4b3030b82e290b12fd7821"
 dependencies = [
  "bytes",
 ]

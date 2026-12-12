@@ -100,3 +100,15 @@ fn one_shot_inputs_consume_the_remainder_and_normalize_only_names() {
     );
     assert_eq!(input.remaining(), 0);
 }
+
+#[test]
+fn contiguous_fields_borrow_the_visible_range_independently_of_other_cursors() {
+    let data = Bytes::from(b"_host_".to_vec()).slice(1..5);
+    let name = FieldName::from_lowercase(data.clone()).unwrap();
+    let value = FieldValue::new(data.clone()).unwrap();
+    let mut reader = name.as_buf();
+    reader.advance(2);
+    assert_eq!(reader.chunk(), b"st");
+    assert!(std::ptr::eq(name.as_bytes(), &data[..]));
+    assert!(std::ptr::eq(value.as_bytes(), &data[..]));
+}

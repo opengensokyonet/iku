@@ -47,13 +47,13 @@ macro_rules! field_octets {
         }
 
         impl<D: AsBuf> $field<D> {
-            /// Borrows the complete sequence when its cursor is a byte slice.
+            /// Borrows the complete sequence when the cursor can yield a slice.
             /// For segmented storage, use [`AsBuf::as_buf`].
             pub fn as_bytes<'a>(&'a self) -> &'a [u8]
             where
-                D: AsBuf<Buf<'a> = &'a [u8]>,
+                D::Buf<'a>: Into<&'a [u8]>,
             {
-                self.0.as_buf()
+                self.0.as_buf().into()
             }
 
             /// Recovers the original storage without copying it.
