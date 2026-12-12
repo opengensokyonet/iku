@@ -13,6 +13,7 @@
 //! Use [`Field`] when a line stores its checked name and value directly.
 //! [`FieldView`] also supports lines that produce checked wrappers on demand.
 //! [`IndexedFieldView`] adds the indexing policy of the current line.
+//! Use [`ReadField`] for the meaning of all occurrences of a particular field.
 //!
 //! [`FieldName::from_lowercase`] and [`FieldValue::new`] validate the bytes
 //! in place. The storage can lend a new cursor for each read through
@@ -35,6 +36,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod definition;
 mod line;
 pub mod list;
 mod name;
@@ -43,6 +45,7 @@ mod section;
 mod value;
 mod view;
 
+pub use definition::{FieldDefinition, ReadField};
 pub use line::{
     Field, FieldIndexing, FieldLine, FieldLineWithoutIndexing, IndexedFieldLine, IndexedFields,
     PlainFieldLine, PlainFields, WithIndexing,

@@ -1,6 +1,9 @@
 //! The `Host` field (RFC 9110 §7.2).
 
-use crate::field::{Field, FieldName, FieldSection, FieldValue, IndexedFieldLine, WithIndexing};
+use crate::field::{
+    Field, FieldDefinition, FieldName, FieldSection, FieldValue, IndexedFieldLine, ReadField,
+    WithIndexing,
+};
 use bytes::{Buf, Bytes};
 use core::{
     fmt,
@@ -9,6 +12,33 @@ use core::{
 use iku_uri::{Authority, AuthorityError};
 use nitori_bytes::AsBuf;
 use snafu::{ResultExt, Snafu};
+
+/// Selects the [`HostField`] of the single `Host` line, including an empty one.
+pub struct HostKey;
+
+impl FieldDefinition for HostKey {
+    fn name() -> FieldName {
+        FieldName::HOST
+    }
+
+    type Value<D: AsBuf> = HostField<D>;
+    type Error = HostFieldError;
+}
+
+impl<L: Field> ReadField<HostKey> for FieldSection<L> {
+    type Data<'a>
+        = Bytes
+    where
+        Self: 'a;
+    type Output<'a>
+        = HostField
+    where
+        Self: 'a;
+
+    fn read_field(&self, _: HostKey) -> Result<Option<HostField>, HostFieldError> {
+        HostField::from_fields(self)
+    }
+}
 
 /// The value of a `Host` field: the authority of the target URI, or empty
 /// (RFC 9110 §7.2).
@@ -88,7 +118,7 @@ impl HostField {
         fields: &FieldSection<L>,
         finish: impl FnOnce(Self, &L) -> T,
     ) -> Result<Option<T>, HostFieldError> {
-        let name = FieldName::HOST;
+        let name = HostKey::name();
         let mut lines = fields.iter().filter(|line| line.name() == &name);
         let Some(line) = lines.next() else {
             return Ok(None);

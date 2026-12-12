@@ -1,9 +1,37 @@
 //! The `Content-Length` field (RFC 9110 §8.6).
 
-use crate::field::{Field, FieldName, FieldSection, FieldValue, list};
-use bytes::{Buf, BytesMut};
+use crate::field::{Field, FieldDefinition, FieldName, FieldSection, FieldValue, ReadField, list};
+use bytes::{Buf, Bytes, BytesMut};
 use core::fmt::Write;
+use nitori_bytes::AsBuf;
 use snafu::Snafu;
+
+/// Selects the combined [`ContentLength`] of all `Content-Length` lines.
+pub struct ContentLengthKey;
+
+impl FieldDefinition for ContentLengthKey {
+    fn name() -> FieldName {
+        FieldName::CONTENT_LENGTH
+    }
+
+    type Value<D: AsBuf> = ContentLength;
+    type Error = ContentLengthError;
+}
+
+impl<L: Field> ReadField<ContentLengthKey> for FieldSection<L> {
+    type Data<'a>
+        = Bytes
+    where
+        Self: 'a;
+    type Output<'a>
+        = ContentLength
+    where
+        Self: 'a;
+
+    fn read_field(&self, _: ContentLengthKey) -> Result<Option<ContentLength>, ContentLengthError> {
+        ContentLength::from_fields(self)
+    }
+}
 
 /// The length of a message's content in octets, as the `Content-Length` field
 /// gives it (RFC 9110 §8.6).
@@ -38,7 +66,7 @@ impl ContentLength {
     pub fn from_fields<L: Field>(
         fields: &FieldSection<L>,
     ) -> Result<Option<Self>, ContentLengthError> {
-        let name = FieldName::CONTENT_LENGTH;
+        let name = ContentLengthKey::name();
         let mut values = fields.get_all(&name).peekable();
         if values.peek().is_none() {
             return Ok(None);

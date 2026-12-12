@@ -30,6 +30,8 @@ A reader can take a whole request or response through `RequestControl` or `Respo
 
 Use `FieldView` to read a line that supplies checked names and values on demand. A reference to any `Field` implements this trait. The returned `FieldName` and `FieldValue` borrow the original storage without rereading it, even for segmented input. Use `Field` directly when you need references to the stored wrappers.
 
+Use `ReadField` on a section or an entire head to read a field by its key. For example, `head.read_field(ContentLengthKey)` checks all lengths for agreement. A missing `Host` gives `Ok(None)`, an empty one gives `Ok(Some(HostField::Empty))` on the built-in heads, and repeated lines give an error. A custom head can lend an already checked value. A generic reader can call `Borrow::borrow` on either an owned or a borrowed result.
+
 ## Pseudo-header values
 
 Select a flat list of pseudo-header markers for `PseudoHeaderCollector`. The base part declares the HTTP fields. The extended CONNECT part contributes only `:protocol`. Each occupied slot holds a checked value and its indexing policy. The collector checks the name, direction, repetition and syntax of each field. Once the section is complete, pass the collector to `Part::request` in the selected package. With extended CONNECT enabled the result is a sum of the base request forms and extended CONNECT. An absent `:protocol` delegates to the base rules. For a response, use the base part's `Part::response` with either selection.

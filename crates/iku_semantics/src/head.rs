@@ -20,7 +20,7 @@ pub use indexing::{IndexedRequestControl, IndexedResponseControl, IntoOwnedIndex
 pub use plain::{IntoPlain, PlainHeadError};
 pub use response::{IndexedResponses, ResponseControl, Responses};
 
-use crate::field::{Field, FieldSection};
+use crate::field::{Field, FieldDefinition, FieldSection, ReadField};
 use crate::method::Method;
 use crate::status::StatusCode;
 use core::fmt;
@@ -129,6 +129,24 @@ macro_rules! head {
             /// The header section, to change.
             pub fn fields_mut(&mut self) -> &mut FieldSection<T::FieldLine> {
                 &mut self.fields
+            }
+        }
+
+        impl<T: HeadTypes, F: FieldDefinition> ReadField<F> for $head<T>
+        where
+            FieldSection<T::FieldLine>: ReadField<F>,
+        {
+            type Data<'a>
+                = <FieldSection<T::FieldLine> as ReadField<F>>::Data<'a>
+            where
+                Self: 'a;
+            type Output<'a>
+                = <FieldSection<T::FieldLine> as ReadField<F>>::Output<'a>
+            where
+                Self: 'a;
+
+            fn read_field(&self, key: F) -> Result<Option<Self::Output<'_>>, F::Error> {
+                self.fields.read_field(key)
             }
         }
 
