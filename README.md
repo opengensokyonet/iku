@@ -34,6 +34,8 @@ Use `ReadField` on a section or an entire head to read a field by its key. For e
 
 Use `ParseField<D>` when you already have the values of one field in section order. For example, `HostKey::parse_field(values)` consumes an iterator of `FieldValue<D>` and keeps the original storage in `HostField<D>`. A parser that joins byte sequences can require `Join` on its own storage type. The `Content-Length` parser compares numbers across lines without joining them.
 
+Heads can implement `SetField<F, D>` to accept a complete typed value for a field key `F`. The input storage `D` defaults to `Bytes`. For fields that support appending one member at a time, `MemberField` describes the member type and `AppendMember` lets the head add it after the existing members. Adding a member need not add a line. Use `FieldSection::append` to append a complete line.
+
 ## Pseudo-header values
 
 Select a flat list of pseudo-header markers for `PseudoHeaderCollector`. The base part declares the HTTP fields. The extended CONNECT part contributes only `:protocol`. Each occupied slot holds a checked value and its indexing policy. The collector checks the name, direction, repetition and syntax of each field. Once the section is complete, pass the collector to `Part::request` in the selected package. With extended CONNECT enabled the result is a sum of the base request forms and extended CONNECT. An absent `:protocol` delegates to the base rules. For a response, use the base part's `Part::response` with either selection.

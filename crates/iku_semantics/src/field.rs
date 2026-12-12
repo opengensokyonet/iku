@@ -15,6 +15,8 @@
 //! [`IndexedFieldView`] adds the indexing policy of the current line.
 //! Use [`ReadField`] for the meaning of all occurrences of a particular field.
 //! [`ParseField`] interprets an iterator of its checked values.
+//! [`SetField`] replaces a field's complete value. [`AppendMember`] adds one
+//! member to a field whose definition implements [`MemberField`].
 //!
 //! [`FieldName::from_lowercase`] and [`FieldValue::new`] validate the bytes
 //! in place. The storage can lend a new cursor for each read through
@@ -46,7 +48,7 @@ mod section;
 mod value;
 mod view;
 
-pub use definition::{FieldDefinition, ParseField, ReadField};
+pub use definition::{AppendMember, FieldDefinition, MemberField, ParseField, ReadField, SetField};
 pub use line::{
     Field, FieldIndexing, FieldLine, FieldLineWithoutIndexing, IndexedFieldLine, IndexedFields,
     PlainFieldLine, PlainFields, WithIndexing,

@@ -1,6 +1,7 @@
 //! Typed access to ordinary fields.
 
 use super::{FieldName, FieldValue};
+use bytes::Bytes;
 use core::borrow::Borrow;
 use nitori_bytes::AsBuf;
 
@@ -93,4 +94,83 @@ pub trait ReadField<F: FieldDefinition> {
     /// Returns the field's error if the lines violate its syntax or rules
     /// for multiple occurrences, even if each line holds a valid HTTP field value.
     fn read_field(&self, key: F) -> Result<Option<Self::Output<'_>>, F::Error>;
+}
+
+/// Sets the complete semantic value of a field.
+///
+/// The input storage `D` can differ from the storage used by a reader.
+/// For a value independent of `D`, implement the trait with the default
+/// parameter so callers can pass the value without specifying a byte type.
+///
+/// ```
+/// use iku_semantics::content_length::{ContentLength, ContentLengthKey};
+/// use iku_semantics::field::SetField;
+///
+/// struct Headers {
+///     length: Option<ContentLength>,
+/// }
+///
+/// impl SetField<ContentLengthKey> for Headers {
+///     type Error = !;
+///
+///     fn set_field(
+///         &mut self,
+///         _: ContentLengthKey,
+///         value: ContentLength,
+///     ) -> Result<(), Self::Error> {
+///         self.length = Some(value);
+///         Ok(())
+///     }
+/// }
+///
+/// let mut headers = Headers { length: None };
+/// let Ok(()) = headers.set_field(ContentLengthKey, ContentLength::new(42));
+/// assert_eq!(headers.length, Some(ContentLength::new(42)));
+/// ```
+pub trait SetField<F: FieldDefinition, D: AsBuf = Bytes> {
+    /// Why the implementation cannot set the value. Use `!` if it always can.
+    type Error;
+
+    /// Sets the field to `value`, replacing any previous value as a whole.
+    ///
+    /// # Errors
+    ///
+    /// Returns the implementation's error if it cannot store the new value.
+    fn set_field(&mut self, key: F, value: F::Value<D>) -> Result<(), Self::Error>;
+}
+
+/// A field whose semantic value supports appending individual members.
+///
+/// A member can occupy part of a field line. Multiple occurrences of a
+/// field name alone do not imply that the field supports this operation.
+/// For example, a second `Host` line is an error.
+///
+/// ```compile_fail,E0277
+/// use iku_semantics::field::MemberField;
+/// use iku_semantics::host::HostKey;
+///
+/// fn accepts_members(_: impl MemberField) {}
+/// accepts_members(HostKey);
+/// ```
+pub trait MemberField: FieldDefinition {
+    /// One member of the field's value, with byte storage `D` where needed.
+    type Member<D: AsBuf>;
+}
+
+/// Appends one member to a field independently of [`SetField`].
+///
+/// The implementation chooses how to represent the resulting sequence
+/// on field lines. Use [`FieldSection::append`](super::FieldSection::append)
+/// to add a complete line to a section.
+pub trait AppendMember<F: MemberField, D: AsBuf = Bytes> {
+    /// Why the implementation cannot append this member.
+    type Error;
+
+    /// Adds `member` after the existing members, preserving their order.
+    ///
+    /// # Errors
+    ///
+    /// Returns the implementation's error if it cannot extend the field,
+    /// for example because it cannot parse the existing members.
+    fn append_member(&mut self, key: F, member: F::Member<D>) -> Result<(), Self::Error>;
 }

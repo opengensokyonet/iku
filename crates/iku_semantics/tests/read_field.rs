@@ -5,7 +5,7 @@ use iku_semantics::{
     content_length::{ContentLength, ContentLengthError, ContentLengthKey},
     field::{
         Field, FieldDefinition, FieldLine, FieldLineWithoutIndexing, FieldName, FieldSection,
-        FieldValue, PlainFieldLine, ReadField,
+        FieldValue, PlainFieldLine, ReadField, SetField,
     },
     host::{HostField, HostFieldError, HostKey},
 };
@@ -130,6 +130,15 @@ fn typed_length_errors_preserve_the_member_and_byte_positions() {
 
 struct CachedHost<D: AsBuf>(HostField<D>);
 
+impl<D: AsBuf> SetField<HostKey, D> for CachedHost<D> {
+    type Error = !;
+
+    fn set_field(&mut self, _: HostKey, value: HostField<D>) -> Result<(), Self::Error> {
+        self.0 = value;
+        Ok(())
+    }
+}
+
 impl<D: AsBuf> ReadField<HostKey> for CachedHost<D> {
     type Data<'a>
         = D
@@ -149,7 +158,8 @@ impl<D: AsBuf> ReadField<HostKey> for CachedHost<D> {
 fn an_external_head_can_lend_its_cached_host_to_the_same_consumer() {
     let input = *b"Example.org:443";
     let (first, last) = input.split_at(5);
-    let head = CachedHost(HostField::from_data(first.chain(last)).unwrap());
+    let mut head = CachedHost(HostField::Empty);
+    let Ok(()) = head.set_field(HostKey, HostField::from_data(first.chain(last)).unwrap());
     check_host(&head);
 
     let host = head.read_field(HostKey).unwrap().unwrap();
