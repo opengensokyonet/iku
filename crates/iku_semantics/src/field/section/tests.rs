@@ -121,31 +121,26 @@ fn get_all_gives_the_values_of_a_name_in_order() {
 }
 
 #[test]
-fn list_members_reads_across_lines() {
+fn lookup_only_requires_name_equality_and_preserves_whole_values() {
+    fn lookup<D>(fields: &FieldSection, name: &FieldName<D>) -> Vec<FieldValue>
+    where
+        FieldName: PartialEq<FieldName<D>>,
+    {
+        assert!(fields.contains(name));
+        fields.get_all(name).cloned().collect()
+    }
+
     let fields = section(&[
         ("accept", "a, b"),
         ("x", "no"),
         ("Accept", ",c,"),
         ("accept", ""),
     ]);
-    let accept = name("accept");
-    let members: Vec<&[u8]> = fields.list_members(&accept).collect();
-    assert_eq!(members, vec![&b"a"[..], b"b", b"c"]);
-}
-
-#[test]
-fn list_members_does_not_split_a_quoted_comma() {
-    let fields = section(&[("x", "a=\"1,2\""), ("x", "b")]);
-    let x = name("x");
-    let members: Vec<&[u8]> = fields.list_members(&x).collect();
-    assert_eq!(members, vec![&b"a=\"1,2\""[..], b"b"]);
-}
-
-#[test]
-fn list_members_of_a_missing_name_is_empty() {
-    let fields = section(&[("a", "1")]);
-    let b = name("b");
-    assert_eq!(fields.list_members(&b).count(), 0);
+    let query = FieldName::from_lowercase(b"accept").unwrap();
+    assert_eq!(
+        lookup(&fields, &query),
+        vec![value("a, b"), value(",c,"), value("")]
+    );
 }
 
 #[test]
@@ -355,25 +350,4 @@ fn set_cookie_error_displays() {
         format!("{SetCookieNotCombinableError}"),
         "the lines of set-cookie cannot be combined"
     );
-}
-
-#[test]
-fn member_reader_skips_unread_bytes_before_the_next_member() {
-    use crate::field::{FieldLineWithoutIndexing, PlainFieldLine};
-
-    let data = b",a, bbb , \t, cccc".to_vec();
-    for split in 0..=data.len() {
-        let mut fields = FieldSection::new();
-        fields.append(FieldLineWithoutIndexing::new(
-            FieldName::TE,
-            FieldValue::new(data[..split].chain(&data[split..])).unwrap(),
-        ));
-        let mut starts = Vec::new();
-        let result = fields.try_for_each_member_buf(&FieldName::TE, |mut member| {
-            starts.push(member.get_u8());
-            Ok::<_, !>(())
-        });
-        assert_eq!(result, Ok(()));
-        assert_eq!(starts, b"abc");
-    }
 }

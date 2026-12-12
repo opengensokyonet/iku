@@ -105,3 +105,33 @@ fn member_ranges_ignore_chunk_boundaries() {
         }
     }
 }
+
+#[test]
+fn member_reader_skips_unread_bytes_before_the_next_member() {
+    let data = b",a, bbb , \t, cccc".to_vec();
+    for split in 0..=data.len() {
+        let value = FieldValue::new(data[..split].chain(&data[split..])).unwrap();
+        let mut starts = Vec::new();
+        let result = try_for_each_member_buf([&value], |mut member| {
+            starts.push(member.get_u8());
+            Ok::<_, !>(())
+        });
+        assert_eq!(result, Ok(()));
+        assert_eq!(starts, b"abc");
+    }
+}
+
+#[test]
+fn member_reader_keeps_quoted_commas_and_resets_between_lines() {
+    let values = [
+        FieldValue::new(b"a=\"1,".as_slice().chain(b"2\", ,b".as_slice())).unwrap(),
+        FieldValue::new(b"".as_slice().chain(b",c,".as_slice())).unwrap(),
+    ];
+    let mut found = Vec::new();
+    try_for_each_member_buf(&values, |mut member| {
+        found.push(member.copy_to_bytes(member.remaining()));
+        Ok::<_, !>(())
+    })
+    .unwrap();
+    assert_eq!(found, [&b"a=\"1,2\""[..], b"b", b"c"]);
+}

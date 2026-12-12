@@ -1,6 +1,6 @@
 //! The `Content-Length` field (RFC 9110 §8.6).
 
-use crate::field::{Field, FieldName, FieldSection, FieldValue};
+use crate::field::{Field, FieldName, FieldSection, FieldValue, list};
 use bytes::{Buf, BytesMut};
 use core::fmt::Write;
 use snafu::Snafu;
@@ -38,12 +38,14 @@ impl ContentLength {
     pub fn from_fields<L: Field>(
         fields: &FieldSection<L>,
     ) -> Result<Option<Self>, ContentLengthError> {
-        if !fields.contains(&FieldName::CONTENT_LENGTH) {
+        let name = FieldName::CONTENT_LENGTH;
+        let mut values = fields.get_all(&name).peekable();
+        if values.peek().is_none() {
             return Ok(None);
         }
         let mut length = None;
         let mut position = 0;
-        fields.try_for_each_member_buf(&FieldName::CONTENT_LENGTH, |member| {
+        list::try_for_each_member_buf(values, |member| {
             let number = parse_decimal(member, position)?;
             match length {
                 None => length = Some(number),

@@ -1,8 +1,8 @@
 //! Field sections (RFC 9110 §5.2, §5.3).
 
-use super::{Field, FieldLine, FieldName, FieldValue, list};
+use super::{Field, FieldLine, FieldName, FieldValue};
 use alloc::vec::Vec;
-use bytes::{Buf, BufMut, Bytes, BytesMut, buf::Take};
+use bytes::{BufMut, Bytes, BytesMut};
 use nitori_bytes::AsBuf;
 use snafu::Snafu;
 
@@ -62,57 +62,26 @@ impl<L: Field> FieldSection<L> {
     }
 
     /// Whether a line has `name`.
-    pub fn contains<D: AsBuf>(&self, name: &FieldName<D>) -> bool {
+    pub fn contains<D>(&self, name: &FieldName<D>) -> bool
+    where
+        FieldName<L::NameData>: PartialEq<FieldName<D>>,
+    {
         self.lines.iter().any(|line| line.name() == name)
     }
 
-    /// The values of the lines with `name`, in order.
-    pub fn get_all<'a, D: AsBuf>(
+    /// The values of the lines with `name`, in order, without splitting or
+    /// combining them. The field's grammar determines how to read each value.
+    pub fn get_all<'a, D>(
         &'a self,
         name: &'a FieldName<D>,
-    ) -> impl Iterator<Item = &'a FieldValue<L::ValueData>> {
+    ) -> impl Iterator<Item = &'a FieldValue<L::ValueData>>
+    where
+        FieldName<L::NameData>: PartialEq<FieldName<D>>,
+    {
         self.lines
             .iter()
             .filter(move |line| line.name() == name)
             .map(Field::value)
-    }
-
-    /// The non-empty members of the list-based field `name`, over all its lines
-    /// in order (RFC 9110 §5.6.1, §5.3).
-    ///
-    /// This iterator borrows each member directly from a contiguous value.
-    pub fn list_members<'a, D: AsBuf>(
-        &'a self,
-        name: &'a FieldName<D>,
-    ) -> impl Iterator<Item = &'a [u8]>
-    where
-        L::ValueData: AsBuf<Buf<'a> = &'a [u8]> + 'a,
-    {
-        self.get_all(name)
-            .flat_map(|value| list::members(value.as_bytes()))
-    }
-
-    // Scan and read independently so a member can cross any number of
-    // chunks. Keep the reader moving forward even if the visitor stops
-    // reading a member before its end.
-    pub(crate) fn try_for_each_member_buf<'a, D: AsBuf, E>(
-        &'a self,
-        name: &'a FieldName<D>,
-        mut visit: impl FnMut(Take<&mut <L::ValueData as AsBuf>::Buf<'a>>) -> Result<(), E>,
-    ) -> Result<(), E>
-    where
-        L::ValueData: 'a,
-    {
-        for value in self.get_all(name) {
-            let mut scan = value.as_buf();
-            let mut reader = value.as_buf();
-            while let Some(range) = list::next_member(&mut scan) {
-                reader.advance(range.start);
-                visit((&mut reader).take(range.len()))?;
-                reader.advance(reader.remaining() - scan.remaining());
-            }
-        }
-        Ok(())
     }
 
     /// The combined field value of `name`: the values of its lines in order,

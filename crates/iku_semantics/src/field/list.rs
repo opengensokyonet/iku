@@ -3,13 +3,18 @@
 //! A list-based field is written `#element`: members separated by commas
 //! with optional whitespace, where a recipient ignores empty members
 //! (§5.6.1.2). A comma inside a quoted string (§5.6.4) does not separate
-//! members. The same list can be split over several field lines with the same
-//! name (§5.3); [`FieldSection::list_members`](super::FieldSection::list_members)
-//! reads all of them.
+//! members. Use [`FieldSection::get_all`](super::FieldSection::get_all) to
+//! read all lines of a field in order (§5.3).
+//!
+//! Use this scanner only when the field grammar makes every comma outside
+//! quoted strings a separator. For example, `Via` (§7.6.3) needs its own
+//! parser because a comment (§5.6.5) can contain a comma.
 
+use super::FieldValue;
 use crate::chars::is_whitespace;
-use bytes::Buf;
+use bytes::{Buf, buf::Take};
 use core::ops::Range;
+use nitori_bytes::AsBuf;
 
 /// The non-empty members of one list-based field value, without the
 /// whitespace around them.
@@ -36,9 +41,29 @@ impl<'a> Iterator for Members<'a> {
     }
 }
 
+/// Visit non-empty members in line order without coalescing chunks.
+/// The field parser supplies the lines to interpret as a list.
+pub(crate) fn try_for_each_member_buf<'a, D: AsBuf + 'a, E>(
+    values: impl IntoIterator<Item = &'a FieldValue<D>>,
+    mut visit: impl FnMut(Take<&mut D::Buf<'a>>) -> Result<(), E>,
+) -> Result<(), E> {
+    for value in values {
+        // Scan and read independently. A visitor can leave bytes unread,
+        // so catch up to the scanner before starting the next member.
+        let mut scan = value.as_buf();
+        let mut reader = value.as_buf();
+        while let Some(range) = next_member(&mut scan) {
+            reader.advance(range.start);
+            visit((&mut reader).take(range.len()))?;
+            reader.advance(reader.remaining() - scan.remaining());
+        }
+    }
+    Ok(())
+}
+
 /// Consume through the next unquoted comma or the end of the value. Return
 /// the trimmed, non-empty member's range relative to the incoming cursor.
-pub(crate) fn next_member(buf: &mut impl Buf) -> Option<Range<usize>> {
+fn next_member(buf: &mut impl Buf) -> Option<Range<usize>> {
     enum State {
         Unquoted,
         Quoted,
