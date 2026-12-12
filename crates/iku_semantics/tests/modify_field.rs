@@ -56,6 +56,53 @@ fn plain_section_replaces_even_malformed_occurrences_at_the_first_position() {
     assert_eq!(fields.read_field(HostKey), Ok(Some(HostField::Empty)));
 }
 
+#[test]
+fn indexed_length_uses_the_strictest_policy_across_all_old_occurrences() {
+    use FieldIndexing::{Allow, Never, NoInsert};
+    let length = |text, indexing| FieldLine {
+        name: FieldName::CONTENT_LENGTH,
+        value: FieldValue::from_static(text).unwrap(),
+        indexing,
+    };
+    let other = FieldLine {
+        name: FieldName::COOKIE,
+        value: FieldValue::from_static("a=b").unwrap(),
+        indexing: Never,
+    };
+    for (policies, expected) in [
+        ([Never, Allow, NoInsert], Never),
+        ([Allow, Never, NoInsert], Never),
+        ([NoInsert, Allow, Never], Never),
+        ([NoInsert, Allow, Allow], NoInsert),
+        ([Allow, Allow, NoInsert], NoInsert),
+        ([Allow, Allow, Allow], Allow),
+    ] {
+        let mut fields: FieldSection = [
+            length("042", policies[0]),
+            other.clone(),
+            length("42", policies[1]),
+            length("invalid", policies[2]),
+        ]
+        .into_iter()
+        .collect();
+        let Ok(()) = fields.set_field(ContentLengthKey, ContentLength::new(43));
+        assert!(fields.iter().eq([&length("43", expected), &other]));
+    }
+}
+
+#[test]
+fn indexed_host_defaults_once_and_keeps_an_explicit_policy_on_replacement() {
+    let mut fields: FieldSection = FieldSection::new();
+    let Ok(()) = fields.set_field(HostKey, HostField::<Bytes>::Empty);
+    assert_eq!(fields.iter().next().unwrap().indexing, FieldIndexing::Allow);
+    fields.iter_mut().next().unwrap().indexing = FieldIndexing::Never;
+    let host = HostField::from_data(b"Example.".as_slice().chain(b"org:0443".as_slice())).unwrap();
+    let Ok(()) = fields.set_field(HostKey, host);
+    let host = HostField::from_indexed_fields(&fields).unwrap().unwrap();
+    assert_eq!(host.indexing, FieldIndexing::Never);
+    assert_eq!(host.value.authority().unwrap().host_bytes(), b"example.org");
+}
+
 struct NumberList;
 
 impl FieldDefinition for NumberList {

@@ -60,6 +60,15 @@ impl<L: Field> ReadField<HostKey> for FieldSection<L> {
     }
 }
 
+impl<D: AsBuf> SetField<HostKey, D> for FieldSection {
+    type Error = !;
+
+    fn set_field(&mut self, _: HostKey, value: HostField<D>) -> Result<(), !> {
+        self.replace_indexed_group(HostKey::name(), value.to_field_value(), []);
+        Ok(())
+    }
+}
+
 impl<D: AsBuf> SetField<HostKey, D> for FieldSection<FieldLineWithoutIndexing> {
     type Error = !;
 

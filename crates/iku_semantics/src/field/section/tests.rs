@@ -98,6 +98,47 @@ fn a_replacement_group_starts_at_the_first_match_and_keeps_unrelated_lines() {
 }
 
 #[test]
+fn all_replacement_lines_share_the_policy_and_only_absence_uses_the_default() {
+    use FieldIndexing::{Allow, Never, NoInsert};
+    let mut fields = section(&[("cookie", "a=1"), ("other", "x"), ("cookie", "b=2")]);
+    fields.lines[0].indexing = Allow;
+    fields.lines[1].indexing = Never;
+    fields.lines[2].indexing = NoInsert;
+    fields.replace_indexed_group(FieldName::COOKIE, value("c=3"), [value("d=4")]);
+    assert_eq!(
+        pairs(&fields),
+        [
+            pair("cookie", "c=3"),
+            pair("cookie", "d=4"),
+            pair("other", "x")
+        ]
+    );
+    assert!(
+        fields
+            .iter()
+            .map(|line| line.indexing)
+            .eq([NoInsert, NoInsert, Never])
+    );
+
+    fields.remove_all(&FieldName::COOKIE);
+    fields.replace_indexed_group(FieldName::COOKIE, value("e=5"), [value("f=6")]);
+    assert!(
+        fields
+            .iter()
+            .map(|line| line.indexing)
+            .eq([Never, Never, Never])
+    );
+    assert_eq!(
+        pairs(&fields),
+        [
+            pair("other", "x"),
+            pair("cookie", "e=5"),
+            pair("cookie", "f=6")
+        ]
+    );
+}
+
+#[test]
 fn iter_mut_updates_indexing_policy() {
     let mut fields = section(&[("x-a", "1"), ("x-b", "2")]);
     for entry in fields.iter_mut() {

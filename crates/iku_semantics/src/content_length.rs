@@ -72,6 +72,15 @@ impl<L: Field> ReadField<ContentLengthKey> for FieldSection<L> {
     }
 }
 
+impl SetField<ContentLengthKey> for FieldSection {
+    type Error = !;
+
+    fn set_field(&mut self, _: ContentLengthKey, value: ContentLength) -> Result<(), !> {
+        self.replace_indexed_group(ContentLengthKey::name(), value.to_field_value(), []);
+        Ok(())
+    }
+}
+
 impl SetField<ContentLengthKey> for FieldSection<FieldLineWithoutIndexing> {
     type Error = !;
 

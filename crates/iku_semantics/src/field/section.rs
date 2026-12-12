@@ -1,6 +1,6 @@
 //! Field sections (RFC 9110 §5.2, §5.3).
 
-use super::{Field, FieldLine, FieldName, FieldValue};
+use super::{Field, FieldIndexing, FieldLine, FieldName, FieldValue};
 use alloc::vec::Vec;
 use bytes::{BufMut, Bytes, BytesMut};
 use nitori_bytes::AsBuf;
@@ -14,6 +14,8 @@ use snafu::Snafu;
 /// Looking a name up goes through the lines in order. When a typed setter
 /// replaces a field, its new lines occupy the first old occurrence's
 /// position as a group. A previously absent field goes at the end.
+/// For indexed lines, the built-in setters preserve the strictest indexing
+/// policy among the replaced lines. Only a new field uses the name's default.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldSection<L: Field = FieldLine> {
     lines: Vec<L>,
@@ -56,12 +58,22 @@ impl<L: Field> FieldSection<L> {
     /// Replaces all occurrences of one field with its prepared lines.
     /// The caller supplies lines of the same name, in their final order.
     pub(crate) fn replace_group(&mut self, first: L, rest: impl IntoIterator<Item = L>) {
+        let slot = self.replacement_slot(first.name(), |_| {});
+        self.place_group(slot, first, rest);
+    }
+
+    fn replacement_slot(
+        &mut self,
+        name: &FieldName<L::NameData>,
+        mut visit: impl FnMut(&L),
+    ) -> Option<usize> {
         // Keep the first match as a slot so a single-line replacement
         // only moves unrelated lines if there were duplicate occurrences.
         let mut slot = None;
         let mut position = 0;
         self.lines.retain(|old| {
-            if old.name() == first.name() {
+            if old.name() == name {
+                visit(old);
                 if slot.is_some() {
                     return false;
                 }
@@ -70,6 +82,10 @@ impl<L: Field> FieldSection<L> {
             position += 1;
             true
         });
+        slot
+    }
+
+    fn place_group(&mut self, slot: Option<usize>, first: L, rest: impl IntoIterator<Item = L>) {
         if let Some(index) = slot {
             self.lines[index] = first;
             self.lines.splice(index + 1..index + 1, rest);
@@ -187,6 +203,37 @@ impl<L: Field> FieldSection<L> {
     /// Keeps only the lines for which `keep` is true, in order.
     pub fn retain(&mut self, keep: impl FnMut(&L) -> bool) {
         self.lines.retain(keep);
+    }
+}
+
+impl FieldSection {
+    /// Sets every line of the new group to the same policy. Observe all the
+    /// matches, including duplicates that will be discarded, in one pass.
+    pub(crate) fn replace_indexed_group(
+        &mut self,
+        name: FieldName,
+        first: FieldValue,
+        rest: impl IntoIterator<Item = FieldValue>,
+    ) {
+        use FieldIndexing::{Allow, Never, NoInsert};
+
+        let mut indexing = Allow;
+        let slot = self.replacement_slot(&name, |old| {
+            indexing = match (indexing, old.indexing) {
+                (Never, _) | (_, Never) => Never,
+                (NoInsert, _) | (_, NoInsert) => NoInsert,
+                (Allow, Allow) => Allow,
+            };
+        });
+        if slot.is_none() {
+            indexing = FieldIndexing::default_for(&name);
+        }
+        let line = |value| FieldLine {
+            name: name.clone(),
+            value,
+            indexing,
+        };
+        self.place_group(slot, line(first), rest.into_iter().map(line));
     }
 }
 
