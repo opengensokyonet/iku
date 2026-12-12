@@ -12,6 +12,7 @@
 //!
 //! Use [`Field`] when a line stores its checked name and value directly.
 //! [`FieldView`] also supports lines that produce checked wrappers on demand.
+//! [`IndexedFieldView`] adds the indexing policy of the current line.
 //!
 //! [`FieldName::from_lowercase`] and [`FieldValue::new`] validate the bytes
 //! in place. The storage can lend a new cursor for each read through
@@ -49,4 +50,4 @@ pub use line::{
 pub use name::{FieldName, FieldNameError, LowercaseFieldNameError};
 pub use section::{FieldSection, SetCookieNotCombinableError};
 pub use value::{ControlCharacter, FieldValue, FieldValueError};
-pub use view::FieldView;
+pub use view::{FieldView, IndexedFieldView};

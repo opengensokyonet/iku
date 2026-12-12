@@ -1,6 +1,6 @@
 //! Checked names and values borrowed from a field line.
 
-use super::{Field, FieldName, FieldValue};
+use super::{Field, FieldIndexing, FieldName, FieldValue, IndexedFieldLine};
 use nitori_bytes::AsBuf;
 
 /// Read a line as a checked name and value, independently of its layout.
@@ -62,5 +62,33 @@ impl<'line, L: Field + ?Sized> FieldView for &'line L {
 
     fn value(&self) -> FieldValue<Self::ValueData<'_>> {
         Field::value(*self).into()
+    }
+}
+
+/// A field view that exposes the compression policy of this occurrence.
+///
+/// The policy can be stored separately from the name and value. Reading it
+/// by value allows a view to decode a packed representation. A reference to
+/// an [`IndexedFieldLine`] copies the existing policy, even when it differs
+/// from the default for the name.
+///
+/// A plain field line does not supply a policy.
+///
+/// ```compile_fail,E0277
+/// use iku_semantics::field::{FieldLineWithoutIndexing, IndexedFieldView};
+///
+/// fn forward(line: impl IndexedFieldView) {}
+/// fn plain(line: &FieldLineWithoutIndexing) {
+///     forward(line);
+/// }
+/// ```
+pub trait IndexedFieldView: FieldView {
+    /// Returns the actual indexing policy for this line.
+    fn indexing(&self) -> FieldIndexing;
+}
+
+impl<L: IndexedFieldLine + ?Sized> IndexedFieldView for &L {
+    fn indexing(&self) -> FieldIndexing {
+        *IndexedFieldLine::indexing_policy(*self)
     }
 }

@@ -3,7 +3,7 @@ use core::{cell::Cell, ptr};
 use bytes::{Buf, Bytes, buf::Chain};
 use iku_semantics::field::{
     Field, FieldIndexing, FieldLine, FieldLineWithoutIndexing, FieldName, FieldValue, FieldView,
-    PlainFieldLine,
+    IndexedFieldView, PlainFieldLine,
 };
 use nitori_bytes::AsBuf;
 
@@ -136,4 +136,82 @@ fn an_external_view_can_construct_checked_fields_from_scratch_storage() {
 
     line.value = *b"42";
     check(&line, b"42");
+}
+
+fn cookie_policy(view: impl IndexedFieldView) -> FieldIndexing {
+    assert_eq!(view.name(), FieldName::COOKIE);
+    assert_eq!(view.value(), FieldValue::from_static("a=1").unwrap());
+    view.indexing()
+}
+
+#[test]
+fn identical_lines_keep_their_individual_policies() {
+    use FieldIndexing::{Allow, Never, NoInsert};
+    let lines = [Never, Allow, NoInsert].map(|indexing| FieldLine {
+        name: FieldName::COOKIE,
+        value: FieldValue::from_static("a=1").unwrap(),
+        indexing,
+    });
+    assert_eq!(
+        lines.each_ref().map(cookie_policy),
+        [Never, Allow, NoInsert]
+    );
+}
+
+struct Packed<'a> {
+    line: &'a FieldLineWithoutIndexing,
+    policies: &'a u8,
+    position: u8,
+}
+
+impl FieldView for Packed<'_> {
+    type NameData<'a>
+        = &'a Bytes
+    where
+        Self: 'a;
+    type ValueData<'a>
+        = &'a Bytes
+    where
+        Self: 'a;
+
+    fn name(&self) -> FieldName<Self::NameData<'_>> {
+        (&self.line.name).into()
+    }
+
+    fn value(&self) -> FieldValue<Self::ValueData<'_>> {
+        (&self.line.value).into()
+    }
+}
+
+impl IndexedFieldView for Packed<'_> {
+    fn indexing(&self) -> FieldIndexing {
+        match (self.policies >> (self.position * 2)) & 0b11 {
+            0 => FieldIndexing::Allow,
+            1 => FieldIndexing::NoInsert,
+            2 => FieldIndexing::Never,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[test]
+fn a_view_can_read_a_policy_from_packed_storage() {
+    let line =
+        FieldLineWithoutIndexing::new(FieldName::COOKIE, FieldValue::from_static("a=1").unwrap());
+    let policies = 0b00_01_10;
+    let actual = [0, 1, 2].map(|position| {
+        cookie_policy(Packed {
+            line: &line,
+            policies: &policies,
+            position,
+        })
+    });
+    assert_eq!(
+        actual,
+        [
+            FieldIndexing::Never,
+            FieldIndexing::NoInsert,
+            FieldIndexing::Allow
+        ]
+    );
 }
