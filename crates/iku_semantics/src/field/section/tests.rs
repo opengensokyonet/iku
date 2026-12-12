@@ -68,6 +68,36 @@ fn append_keeps_order_and_repeated_names() {
 }
 
 #[test]
+fn a_replacement_group_starts_at_the_first_match_and_keeps_unrelated_lines() {
+    let mut fields = section(&[
+        ("a", "before"),
+        ("x", "old"),
+        ("b", "between"),
+        ("x", "later"),
+        ("c", "after"),
+    ]);
+    fields.lines[2].indexing = FieldIndexing::NoInsert;
+    let mut first = line("x", "one");
+    first.indexing = FieldIndexing::Never;
+    let mut expected = section(&[
+        ("a", "before"),
+        ("x", "one"),
+        ("x", "two"),
+        ("x", "three"),
+        ("b", "between"),
+        ("c", "after"),
+    ]);
+    expected.lines[1].indexing = FieldIndexing::Never;
+    expected.lines[4].indexing = FieldIndexing::NoInsert;
+    fields.replace_group(first, [line("x", "two"), line("x", "three")]);
+    assert_eq!(fields, expected);
+
+    fields.replace_group(line("z", "new"), [line("z", "last")]);
+    expected.extend([line("z", "new"), line("z", "last")]);
+    assert_eq!(fields, expected);
+}
+
+#[test]
 fn iter_mut_updates_indexing_policy() {
     let mut fields = section(&[("x-a", "1"), ("x-b", "2")]);
     for entry in fields.iter_mut() {

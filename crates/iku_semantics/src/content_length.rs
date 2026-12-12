@@ -1,7 +1,8 @@
 //! The `Content-Length` field (RFC 9110 §8.6).
 
 use crate::field::{
-    Field, FieldDefinition, FieldName, FieldSection, FieldValue, ParseField, ReadField, list,
+    Field, FieldDefinition, FieldLineWithoutIndexing, FieldName, FieldSection, FieldValue,
+    ParseField, ReadField, SetField, list,
 };
 use bytes::{Buf, Bytes, BytesMut};
 use core::fmt::Write;
@@ -68,6 +69,19 @@ impl<L: Field> ReadField<ContentLengthKey> for FieldSection<L> {
 
     fn read_field(&self, _: ContentLengthKey) -> Result<Option<ContentLength>, ContentLengthError> {
         ContentLength::from_fields(self)
+    }
+}
+
+impl SetField<ContentLengthKey> for FieldSection<FieldLineWithoutIndexing> {
+    type Error = !;
+
+    fn set_field(&mut self, _: ContentLengthKey, value: ContentLength) -> Result<(), !> {
+        let line = FieldLineWithoutIndexing {
+            name: ContentLengthKey::name(),
+            value: value.to_field_value(),
+        };
+        self.replace_group(line, []);
+        Ok(())
     }
 }
 

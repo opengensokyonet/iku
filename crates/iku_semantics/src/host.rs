@@ -1,8 +1,8 @@
 //! The `Host` field (RFC 9110 §7.2).
 
 use crate::field::{
-    Field, FieldDefinition, FieldName, FieldSection, FieldValue, IndexedFieldLine, ParseField,
-    ReadField, WithIndexing,
+    Field, FieldDefinition, FieldLineWithoutIndexing, FieldName, FieldSection, FieldValue,
+    IndexedFieldLine, ParseField, ReadField, SetField, WithIndexing,
 };
 use bytes::{Buf, Bytes};
 use core::{
@@ -57,6 +57,19 @@ impl<L: Field> ReadField<HostKey> for FieldSection<L> {
 
     fn read_field(&self, _: HostKey) -> Result<Option<HostField>, HostFieldError> {
         HostField::from_fields(self)
+    }
+}
+
+impl<D: AsBuf> SetField<HostKey, D> for FieldSection<FieldLineWithoutIndexing> {
+    type Error = !;
+
+    fn set_field(&mut self, _: HostKey, value: HostField<D>) -> Result<(), !> {
+        let line = FieldLineWithoutIndexing {
+            name: HostKey::name(),
+            value: value.to_field_value(),
+        };
+        self.replace_group(line, []);
+        Ok(())
     }
 }
 

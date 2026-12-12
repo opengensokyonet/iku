@@ -36,6 +36,8 @@ Use `ParseField<D>` when you already have the values of one field in section ord
 
 Heads can implement `SetField<F, D>` to accept a complete typed value for a field key `F`. The input storage `D` defaults to `Bytes`. For fields that support appending one member at a time, `MemberField` describes the member type and `AppendMember` lets the head add it after the existing members. Adding a member need not add a line. Use `FieldSection::append` to append a complete line.
 
+On `FieldSection<FieldLineWithoutIndexing>`, setting `ContentLengthKey` or `HostKey` replaces all occurrences with one line at the first occurrence's position, or appends it if the field was absent. The new line uses the field's serialized spelling. Other lines keep their relative order.
+
 If `set_field` or `append_member` returns an error, the head must still expose the same control data, field lines in the same order, indexing policies and typed read results. This includes any errors returned when reading the original fields.
 
 ## Pseudo-header values

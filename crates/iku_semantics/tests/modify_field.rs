@@ -1,15 +1,60 @@
 use core::{error::Error, num::ParseIntError};
 
-use bytes::Bytes;
+use bytes::{Buf, Bytes};
 use iku_semantics::{
+    content_length::{ContentLength, ContentLengthKey},
     field::{
-        AppendMember, FieldDefinition, FieldIndexing, FieldLine, FieldName, FieldSection,
-        FieldValue, MemberField, ReadField, SetField, WithIndexing,
+        AppendMember, FieldDefinition, FieldIndexing, FieldLine, FieldLineWithoutIndexing,
+        FieldName, FieldSection, FieldValue, MemberField, ReadField, SetField, WithIndexing,
     },
+    host::{HostField, HostKey},
     status::StatusCode,
 };
 use nitori_bytes::AsBuf;
 use snafu::{ResultExt, Snafu, ensure};
+
+#[test]
+fn plain_section_replaces_even_malformed_occurrences_at_the_first_position() {
+    let mut fields: FieldSection<FieldLineWithoutIndexing> = [
+        ("x-before", "a"),
+        ("content-length", "bad"),
+        ("x-between", "b"),
+        ("content-length", "17"),
+        ("x-after", "c"),
+    ]
+    .map(|(name, text)| FieldLineWithoutIndexing {
+        name: FieldName::from_static(name).unwrap(),
+        value: FieldValue::from_static(text).unwrap(),
+    })
+    .into_iter()
+    .collect();
+    assert!(fields.read_field(ContentLengthKey).is_err());
+    let Ok(()) = fields.set_field(ContentLengthKey, ContentLength::new(42));
+    assert_eq!(
+        fields.read_field(ContentLengthKey),
+        Ok(Some(ContentLength::new(42)))
+    );
+
+    let host = String::from("Example.org:0443");
+    let (a, b) = host.as_bytes().split_at(4);
+    let Ok(()) = fields.set_field(HostKey, HostField::from_data(a.chain(b)).unwrap());
+    drop(host);
+    let expected = [
+        ("x-before", "a"),
+        ("content-length", "42"),
+        ("x-between", "b"),
+        ("x-after", "c"),
+        ("host", "example.org:443"),
+    ];
+    assert!(
+        fields
+            .iter()
+            .map(|l| (l.name.as_bytes(), l.value.as_bytes()))
+            .eq(expected.map(|(n, v)| (n.as_bytes(), v.as_bytes())))
+    );
+    let Ok(()) = fields.set_field(HostKey, HostField::<Bytes>::Empty);
+    assert_eq!(fields.read_field(HostKey), Ok(Some(HostField::Empty)));
+}
 
 struct NumberList;
 

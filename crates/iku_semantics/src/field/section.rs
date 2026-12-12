@@ -11,7 +11,9 @@ use snafu::Snafu;
 /// The lines keep the order they were received or appended in, and a name can
 /// appear on several lines: the order of lines with the same name is
 /// significant, and an intermediary forwards them as they are (§5.3).
-/// Looking a name up goes through the lines in order.
+/// Looking a name up goes through the lines in order. When a typed setter
+/// replaces a field, its new lines occupy the first old occurrence's
+/// position as a group. A previously absent field goes at the end.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldSection<L: Field = FieldLine> {
     lines: Vec<L>,
@@ -49,6 +51,32 @@ impl<L: Field> FieldSection<L> {
     /// Adds a line after the others.
     pub fn append(&mut self, line: L) {
         self.lines.push(line);
+    }
+
+    /// Replaces all occurrences of one field with its prepared lines.
+    /// The caller supplies lines of the same name, in their final order.
+    pub(crate) fn replace_group(&mut self, first: L, rest: impl IntoIterator<Item = L>) {
+        // Keep the first match as a slot so a single-line replacement
+        // only moves unrelated lines if there were duplicate occurrences.
+        let mut slot = None;
+        let mut position = 0;
+        self.lines.retain(|old| {
+            if old.name() == first.name() {
+                if slot.is_some() {
+                    return false;
+                }
+                slot = Some(position);
+            }
+            position += 1;
+            true
+        });
+        if let Some(index) = slot {
+            self.lines[index] = first;
+            self.lines.splice(index + 1..index + 1, rest);
+        } else {
+            self.lines.push(first);
+            self.lines.extend(rest);
+        }
     }
 
     /// The lines in order.
