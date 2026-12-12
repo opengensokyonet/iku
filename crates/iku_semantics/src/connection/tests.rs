@@ -254,7 +254,7 @@ fn remove_connection_specific_leaves_a_section_without_connection_alone() {
     let before = fields.clone();
     remove_connection_specific(&mut fields);
     assert_eq!(fields, before);
-    let mut empty = FieldSection::new();
+    let mut empty: FieldSection = FieldSection::new();
     remove_connection_specific(&mut empty);
     assert!(empty.is_empty());
 }

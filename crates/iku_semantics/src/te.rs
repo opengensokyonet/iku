@@ -7,7 +7,8 @@
 //! [RFC 9113 §8.2.2]: https://www.rfc-editor.org/rfc/rfc9113.html#section-8.2.2
 //! [RFC 9114 §4.2]: https://www.rfc-editor.org/rfc/rfc9114.html#section-4.2
 
-use crate::field::{FieldName, FieldSection};
+use crate::field::{Field, FieldName, FieldSection};
+use bytes::Buf;
 
 /// Whether a `TE` line of `fields` holds a member other than `trailers`.
 ///
@@ -16,10 +17,21 @@ use crate::field::{FieldName, FieldSection};
 /// is another member. Without `TE` lines, or with only empty ones, it is false.
 ///
 /// [RFC 5234 §2.3]: https://www.rfc-editor.org/rfc/rfc5234.html#section-2.3
-pub fn has_member_other_than_trailers(fields: &FieldSection) -> bool {
+pub fn has_member_other_than_trailers<L: Field>(fields: &FieldSection<L>) -> bool {
     fields
-        .list_members(&FieldName::TE)
-        .any(|member| !member.eq_ignore_ascii_case(b"trailers"))
+        .try_for_each_member_buf(&FieldName::TE, |mut member| {
+            let expected = b"trailers";
+            if member.remaining() == expected.len()
+                && expected
+                    .iter()
+                    .all(|byte| byte.eq_ignore_ascii_case(&member.get_u8()))
+            {
+                Ok(())
+            } else {
+                Err(())
+            }
+        })
+        .is_err()
 }
 
 #[cfg(test)]

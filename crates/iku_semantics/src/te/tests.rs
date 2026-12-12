@@ -16,7 +16,7 @@ fn section(lines: &[&'static str]) -> FieldSection {
 
 #[test]
 fn te_without_lines_has_no_other_member() {
-    assert!(!has_member_other_than_trailers(&FieldSection::new()));
+    assert!(!has_member_other_than_trailers(&<FieldSection>::new()));
 }
 
 #[test]

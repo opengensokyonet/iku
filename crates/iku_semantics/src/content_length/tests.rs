@@ -26,7 +26,7 @@ fn length(octets: u64) -> Result<Option<ContentLength>, ContentLengthError> {
 
 #[test]
 fn content_length_is_none_without_lines() {
-    assert_eq!(ContentLength::from_fields(&FieldSection::new()), Ok(None));
+    assert_eq!(ContentLength::from_fields(&<FieldSection>::new()), Ok(None));
 }
 
 #[test]

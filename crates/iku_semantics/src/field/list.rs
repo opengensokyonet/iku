@@ -8,6 +8,8 @@
 //! reads all of them.
 
 use crate::chars::is_whitespace;
+use bytes::Buf;
+use core::ops::Range;
 
 /// The non-empty members of one list-based field value, without the
 /// whitespace around them.
@@ -29,52 +31,50 @@ impl<'a> Iterator for Members<'a> {
     type Item = &'a [u8];
 
     fn next(&mut self) -> Option<&'a [u8]> {
-        loop {
-            if self.rest.is_empty() {
-                return None;
-            }
-            let end = member_end(self.rest);
-            let member = trim(&self.rest[..end]);
-            self.rest = self.rest.get(end + 1..).unwrap_or_default();
-            if !member.is_empty() {
-                return Some(member);
-            }
-        }
+        let bytes = self.rest;
+        next_member(&mut self.rest).map(|range| &bytes[range])
     }
 }
 
-/// The index of the comma that ends the first member, or the length.
-fn member_end(bytes: &[u8]) -> usize {
-    let mut quoted = false;
-    let mut escaped = false;
-    for (index, &byte) in bytes.iter().enumerate() {
-        if quoted {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                quoted = false;
-            }
-        } else if byte == b'"' {
-            quoted = true;
-        } else if byte == b',' {
-            return index;
-        }
+/// Consume through the next unquoted comma or the end of the value. Return
+/// the trimmed, non-empty member's range relative to the incoming cursor.
+pub(crate) fn next_member(buf: &mut impl Buf) -> Option<Range<usize>> {
+    enum State {
+        Unquoted,
+        Quoted,
+        Escaped,
     }
-    bytes.len()
-}
-
-fn trim(bytes: &[u8]) -> &[u8] {
-    let start = bytes
-        .iter()
-        .position(|&b| !is_whitespace(b))
-        .unwrap_or(bytes.len());
-    let end = bytes
-        .iter()
-        .rposition(|&b| !is_whitespace(b))
-        .map_or(start, |i| i + 1);
-    &bytes[start..end]
+    let mut state = State::Unquoted;
+    let mut start = None;
+    let mut end = 0;
+    let mut offset = 0;
+    while buf.has_remaining() {
+        let chunk = buf.chunk();
+        for (index, &byte) in chunk.iter().enumerate() {
+            let position = offset + index;
+            if matches!(state, State::Unquoted) && byte == b',' {
+                if let Some(start) = start {
+                    buf.advance(index + 1);
+                    return Some(start..end);
+                }
+                continue;
+            }
+            state = match (state, byte) {
+                (State::Unquoted, b'"') => State::Quoted,
+                (State::Quoted, b'"') => State::Unquoted,
+                (State::Quoted, b'\\') => State::Escaped,
+                (State::Escaped, _) => State::Quoted,
+                (state, _) => state,
+            };
+            if !is_whitespace(byte) {
+                start.get_or_insert(position);
+                end = position + 1;
+            }
+        }
+        offset += chunk.len();
+        buf.advance(chunk.len());
+    }
+    start.map(|start| start..end)
 }
 
 #[cfg(test)]

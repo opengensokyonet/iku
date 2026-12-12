@@ -82,3 +82,26 @@ fn members_reads_an_accept_encoding_example() {
         vec![&b"gzip;q=1.0"[..], b"identity; q=0.5", b"*;q=0"]
     );
 }
+
+#[test]
+fn member_ranges_ignore_chunk_boundaries() {
+    for bytes in [
+        &b",, a,\t, b c , , d, "[..],
+        b"a,\"b\\\",c\",d",
+        b"\t\"a\\\\\",,b,\t\"c,d",
+        b"\t, ,",
+    ] {
+        let expected = collect(bytes);
+        for split in 0..=bytes.len() {
+            let mut buf = bytes[..split].chain(&bytes[split..]);
+            let mut found = Vec::new();
+            let mut rest = bytes;
+            while let Some(range) = next_member(&mut buf) {
+                found.push(&rest[range]);
+                rest = &bytes[bytes.len() - buf.remaining()..];
+            }
+            assert_eq!(found, expected, "split at {split} in {bytes:?}");
+            assert!(!buf.has_remaining());
+        }
+    }
+}

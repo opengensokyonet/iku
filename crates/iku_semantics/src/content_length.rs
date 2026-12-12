@@ -1,7 +1,7 @@
 //! The `Content-Length` field (RFC 9110 §8.6).
 
-use crate::field::{FieldName, FieldSection, FieldValue};
-use bytes::BytesMut;
+use crate::field::{Field, FieldName, FieldSection, FieldValue};
+use bytes::{Buf, BytesMut};
 use core::fmt::Write;
 use snafu::Snafu;
 
@@ -35,12 +35,15 @@ impl ContentLength {
     ///
     /// [`ContentLengthError`] for the first rule that the lines break, going
     /// through the members in order.
-    pub fn from_fields(fields: &FieldSection) -> Result<Option<Self>, ContentLengthError> {
+    pub fn from_fields<L: Field>(
+        fields: &FieldSection<L>,
+    ) -> Result<Option<Self>, ContentLengthError> {
         if !fields.contains(&FieldName::CONTENT_LENGTH) {
             return Ok(None);
         }
         let mut length = None;
-        for (position, member) in fields.list_members(&FieldName::CONTENT_LENGTH).enumerate() {
+        let mut position = 0;
+        fields.try_for_each_member_buf(&FieldName::CONTENT_LENGTH, |member| {
             let number = parse_decimal(member, position)?;
             match length {
                 None => length = Some(number),
@@ -54,7 +57,9 @@ impl ContentLength {
                 }
                 Some(_) => {}
             }
-        }
+            position += 1;
+            Ok(())
+        })?;
         match length {
             Some(octets) => Ok(Some(Self(octets))),
             None => EmptySnafu.fail(),
@@ -77,9 +82,10 @@ impl ContentLength {
 }
 
 /// The number that `digits`, the non-empty member at `member`, is in decimal.
-fn parse_decimal(digits: &[u8], member: usize) -> Result<u64, ContentLengthError> {
+fn parse_decimal(mut digits: impl Buf, member: usize) -> Result<u64, ContentLengthError> {
     let mut number: u64 = 0;
-    for (index, &digit) in digits.iter().enumerate() {
+    for index in 0..digits.remaining() {
+        let digit = digits.get_u8();
         if !digit.is_ascii_digit() {
             return NotDecimalSnafu {
                 member,

@@ -3,7 +3,7 @@
 use bytes::Buf;
 use core::{cmp::Ordering, hash::Hasher};
 
-pub(super) fn compare(mut a: impl Buf, mut b: impl Buf) -> Ordering {
+pub(crate) fn compare(mut a: impl Buf, mut b: impl Buf) -> Ordering {
     while a.has_remaining() && b.has_remaining() {
         let n = a.chunk().len().min(b.chunk().len());
         let order = a.chunk()[..n].cmp(&b.chunk()[..n]);

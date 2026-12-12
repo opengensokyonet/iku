@@ -33,7 +33,7 @@ fn pair(n: &str, v: &str) -> (Vec<u8>, Vec<u8>) {
 
 #[test]
 fn new_section_is_empty() {
-    let fields = FieldSection::new();
+    let fields = <FieldSection>::new();
     assert!(fields.is_empty());
     assert_eq!(fields.len(), 0);
     assert_eq!(fields.iter().len(), 0);
@@ -48,7 +48,7 @@ fn new_works_in_const_context() {
 
 #[test]
 fn with_capacity_makes_an_empty_section() {
-    let fields = FieldSection::with_capacity(16);
+    let fields = <FieldSection>::with_capacity(16);
     assert!(fields.is_empty());
     assert_eq!(fields, FieldSection::new());
 }
@@ -107,7 +107,7 @@ fn contains_looks_for_a_name() {
     assert!(fields.contains(&name("a")));
     assert!(fields.contains(&name("A")));
     assert!(!fields.contains(&name("b")));
-    assert!(!FieldSection::new().contains(&name("a")));
+    assert!(!<FieldSection>::new().contains(&name("a")));
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn list_members_of_a_missing_name_is_empty() {
 
 #[test]
 fn combined_is_none_without_lines() {
-    assert_eq!(FieldSection::new().combined(&name("a")), Ok(None));
+    assert_eq!(<FieldSection>::new().combined(&name("a")), Ok(None));
     assert_eq!(section(&[("b", "1")]).combined(&name("a")), Ok(None));
 }
 
@@ -214,7 +214,7 @@ fn combined_refuses_set_cookie() {
     );
     // Even without lines or with a single one.
     assert_eq!(
-        FieldSection::new().combined(&FieldName::SET_COOKIE),
+        <FieldSection>::new().combined(&FieldName::SET_COOKIE),
         Err(SetCookieNotCombinableError)
     );
     assert_eq!(
@@ -355,4 +355,25 @@ fn set_cookie_error_displays() {
         format!("{SetCookieNotCombinableError}"),
         "the lines of set-cookie cannot be combined"
     );
+}
+
+#[test]
+fn member_reader_skips_unread_bytes_before_the_next_member() {
+    use crate::field::{FieldLineWithoutIndexing, PlainFieldLine};
+
+    let data = b",a, bbb , \t, cccc".to_vec();
+    for split in 0..=data.len() {
+        let mut fields = FieldSection::new();
+        fields.append(FieldLineWithoutIndexing::new(
+            FieldName::TE,
+            FieldValue::new(data[..split].chain(&data[split..])).unwrap(),
+        ));
+        let mut starts = Vec::new();
+        let result = fields.try_for_each_member_buf(&FieldName::TE, |mut member| {
+            starts.push(member.get_u8());
+            Ok::<_, !>(())
+        });
+        assert_eq!(result, Ok(()));
+        assert_eq!(starts, b"abc");
+    }
 }

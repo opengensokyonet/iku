@@ -21,7 +21,7 @@ fn read(lines: &[&'static str]) -> Result<Option<HostField>, HostFieldError> {
 
 #[test]
 fn host_field_is_none_without_a_line() {
-    assert_eq!(HostField::from_fields(&FieldSection::new()), Ok(None));
+    assert_eq!(HostField::from_fields(&<FieldSection>::new()), Ok(None));
     let mut fields = FieldSection::new();
     fields.append(FieldLine::with_default_indexing(
         FieldName::TE,

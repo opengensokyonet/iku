@@ -1,8 +1,9 @@
 //! The `Host` field (RFC 9110 §7.2).
 
-use crate::field::{FieldName, FieldSection, FieldValue};
-use bytes::Bytes;
+use crate::field::{Field, FieldName, FieldSection, FieldValue};
+use bytes::{Buf, Bytes};
 use iku_uri::{Authority, AuthorityError};
+use nitori_bytes::AsBuf;
 use snafu::{ResultExt, Snafu};
 
 /// The value of a `Host` field: the authority of the target URI, or empty
@@ -30,7 +31,7 @@ impl HostField {
     ///
     /// [`HostFieldError`] if there are several `Host` lines or the value is not
     /// an authority.
-    pub fn from_fields(fields: &FieldSection) -> Result<Option<Self>, HostFieldError> {
+    pub fn from_fields<L: Field>(fields: &FieldSection<L>) -> Result<Option<Self>, HostFieldError> {
         let name = FieldName::HOST;
         let mut values = fields.get_all(&name);
         let Some(value) = values.next() else {
@@ -42,7 +43,14 @@ impl HostField {
         if value.is_empty() {
             return Ok(Some(Self::Empty));
         }
-        Authority::new(value.as_bytes())
+        // The URI parser takes a slice. Only coalesce a segmented Host value.
+        let mut buf = value.as_buf();
+        let authority = if buf.chunk().len() == buf.remaining() {
+            Authority::new(buf.chunk())
+        } else {
+            Authority::new(&buf.copy_to_bytes(buf.remaining()))
+        };
+        authority
             .map(|authority| Some(Self::Authority(authority)))
             .context(InvalidAuthoritySnafu)
     }

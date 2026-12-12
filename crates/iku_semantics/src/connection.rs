@@ -10,10 +10,11 @@
 //! [RFC 9114 §4.2]: https://www.rfc-editor.org/rfc/rfc9114.html#section-4.2
 
 use crate::field::list::members;
-use crate::field::{FieldName, FieldSection};
+use crate::field::{Field, FieldName, FieldSection};
 use crate::token::{self, InvalidTokenCharacterError, Token};
 use alloc::vec::Vec;
 use bytes::Bytes;
+use nitori_bytes::AsBuf;
 use snafu::{ResultExt, Snafu};
 
 /// The fields that are connection-specific whatever `Connection` lists:
@@ -34,8 +35,10 @@ const CONNECTION_SPECIFIC: [FieldName; 6] = [
 ///
 /// The fields that a `Connection` line lists are connection-specific too, in
 /// that message.
-pub fn is_connection_specific(name: &FieldName) -> bool {
-    CONNECTION_SPECIFIC.contains(name)
+pub fn is_connection_specific<D: AsBuf>(name: &FieldName<D>) -> bool {
+    CONNECTION_SPECIFIC
+        .iter()
+        .any(|candidate| candidate == name)
 }
 
 /// The options of the `Connection` lines of `fields`, in order: their
@@ -44,16 +47,16 @@ pub fn is_connection_specific(name: &FieldName) -> bool {
 /// The tokens share the bytes of the field values. Options are
 /// case-insensitive; compare them with [`Token::eq_ignore_ascii_case`]. A
 /// member that is not a token is a [`ConnectionOptionError`].
-pub fn options(
-    fields: &FieldSection,
+pub fn options<L: Field<ValueData = Bytes>>(
+    fields: &FieldSection<L>,
 ) -> impl Iterator<Item = Result<Token, ConnectionOptionError>> + '_ {
     let lines = fields
         .iter()
-        .filter(|line| line.name == FieldName::CONNECTION);
+        .filter(|line| line.name() == &FieldName::CONNECTION);
     lines.enumerate().flat_map(|(line_index, line)| {
-        let bytes = line.value.clone().into_bytes();
+        let bytes = line.value().clone().into_bytes();
         // A member is never empty, so only its characters need checking.
-        members(line.value.as_bytes())
+        members(line.value().as_bytes())
             .enumerate()
             .map(move |(position, member)| {
                 token::check_characters(member)
@@ -86,7 +89,7 @@ pub fn options(
 /// The options are lowercased, sorted and deduplicated once, and each line is
 /// looked up among them, so the time grows as `n log n` with the number of
 /// options and lines rather than as their product.
-pub fn remove_connection_specific(fields: &mut FieldSection) {
+pub fn remove_connection_specific<L: Field<ValueData = Bytes>>(fields: &mut FieldSection<L>) {
     // Field names are held in lowercase, so a lowercased option matches a
     // name ignoring ASCII case exactly when their bytes are equal.
     let mut options: Vec<Bytes> = options(fields)
@@ -103,9 +106,11 @@ pub fn remove_connection_specific(fields: &mut FieldSection) {
     options.sort_unstable();
     options.dedup();
     fields.retain(|line| {
-        !is_connection_specific(&line.name)
+        !is_connection_specific(line.name())
             && options
-                .binary_search_by(|option| option.as_ref().cmp(line.name.as_bytes()))
+                .binary_search_by(|option| {
+                    crate::field::octets::compare(option.as_ref(), line.name().as_buf())
+                })
                 .is_err()
     });
 }
