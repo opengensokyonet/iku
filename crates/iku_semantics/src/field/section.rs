@@ -71,9 +71,35 @@ impl<L: Field> FieldSection<L> {
 
     /// The values of the lines with `name`, in order, without splitting or
     /// combining them. The field's grammar determines how to read each value.
+    ///
+    /// The iterator borrows both the section and the lookup name. Each value
+    /// it yields borrows only the section, so the name can be local to a lookup.
+    ///
+    /// ```
+    /// use iku_semantics::field::{FieldName, FieldSection, FieldValue};
+    ///
+    /// fn first_cookie(fields: &FieldSection) -> Option<&FieldValue> {
+    ///     let name = FieldName::COOKIE;
+    ///     fields.get_all(&name).next()
+    /// }
+    /// # assert!(first_cookie(&FieldSection::new()).is_none());
+    /// ```
+    ///
+    /// Continuing the search still requires the name.
+    ///
+    /// ```compile_fail,E0597
+    /// use iku_semantics::field::{FieldName, FieldSection};
+    ///
+    /// let fields: FieldSection = FieldSection::new();
+    /// let mut values = {
+    ///     let name = FieldName::COOKIE;
+    ///     fields.get_all(&name)
+    /// };
+    /// let _ = values.next();
+    /// ```
     pub fn get_all<'a, D>(
         &'a self,
-        name: &'a FieldName<D>,
+        name: &FieldName<D>,
     ) -> impl Iterator<Item = &'a FieldValue<L::ValueData>>
     where
         FieldName<L::NameData>: PartialEq<FieldName<D>>,

@@ -121,6 +121,19 @@ fn get_all_gives_the_values_of_a_name_in_order() {
 }
 
 #[test]
+fn values_outlive_a_local_lookup_name_and_keep_their_original_rows() {
+    let fields = section(&[("a", "one"), ("b", "x"), ("a", "two")]);
+    let values: Vec<_> = {
+        let local = *b"a";
+        let key = FieldName::from_lowercase(local.as_slice()).unwrap();
+        fields.get_all(&key).collect()
+    };
+    assert_eq!(values.len(), 2);
+    assert!(core::ptr::eq(values[0], &fields.lines[0].value));
+    assert!(core::ptr::eq(values[1], &fields.lines[2].value));
+}
+
+#[test]
 fn lookup_only_requires_name_equality_and_preserves_whole_values() {
     fn lookup<D>(fields: &FieldSection, name: &FieldName<D>) -> Vec<FieldValue>
     where

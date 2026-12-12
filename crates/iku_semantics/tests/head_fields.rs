@@ -3,7 +3,10 @@
 
 use iku_semantics::{
     content_length::{ContentLength, ContentLengthError, ContentLengthKey},
-    field::{Field, FieldDefinition, FieldLine, FieldName, FieldSection, FieldValue, ReadField},
+    field::{
+        Field, FieldDefinition, FieldLine, FieldName, FieldSection, FieldValue, ParseField,
+        ReadField,
+    },
     head::{Connect, ConnectRequests, HeadTypes, RequestHead, ResponseHead},
     host::{HostFieldError, HostKey},
     status::StatusCode,
@@ -27,6 +30,18 @@ impl FieldDefinition for ExampleKey {
     type Error = RepeatedExampleError;
 }
 
+impl<D: AsBuf> ParseField<D> for ExampleKey {
+    fn parse_field(
+        mut values: impl Iterator<Item = FieldValue<D>>,
+    ) -> Result<Option<FieldValue<D>>, RepeatedExampleError> {
+        let value = values.next();
+        if values.next().is_some() {
+            return Err(RepeatedExampleError);
+        }
+        Ok(value)
+    }
+}
+
 impl<L: Field> ReadField<ExampleKey> for FieldSection<L> {
     type Data<'a>
         = &'a L::ValueData
@@ -39,12 +54,7 @@ impl<L: Field> ReadField<ExampleKey> for FieldSection<L> {
 
     fn read_field(&self, _: ExampleKey) -> Result<Option<Self::Output<'_>>, RepeatedExampleError> {
         let name = ExampleKey::name();
-        let mut lines = self.iter().filter(|line| line.name() == &name);
-        let value = lines.next().map(|line| line.value().into());
-        if lines.next().is_some() {
-            return Err(RepeatedExampleError);
-        }
-        Ok(value)
+        ExampleKey::parse_field(self.get_all(&name).map(FieldValue::from))
     }
 }
 
