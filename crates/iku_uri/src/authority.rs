@@ -42,7 +42,8 @@ enum HostKind {
 }
 
 /// The host of an [`Authority`] (RFC 3986 §3.2.2).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Text preserves its spelling and compares without regard to ASCII case.
+#[derive(Clone, Copy, Debug, Eq)]
 pub enum Host<'a> {
     /// A registered name as written, possibly percent-encoded.
     RegName(&'a [u8]),
@@ -52,6 +53,19 @@ pub enum Host<'a> {
     Ipv6(Ipv6Addr),
     /// An `IPvFuture` literal as written, without its brackets.
     IpFuture(&'a [u8]),
+}
+
+impl PartialEq for Host<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::RegName(a), Self::RegName(b)) | (Self::IpFuture(a), Self::IpFuture(b)) => {
+                a.eq_ignore_ascii_case(b)
+            }
+            (Self::Ipv4(a), Self::Ipv4(b)) => a == b,
+            (Self::Ipv6(a), Self::Ipv6(b)) => a == b,
+            _ => false,
+        }
+    }
 }
 
 impl Authority {

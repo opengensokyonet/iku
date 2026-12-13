@@ -125,8 +125,11 @@ impl<F: PseudoHeaderList<S>, S> PseudoHeaderCollector<F, S> {
     /// Collects one complete pseudo-header field value and its indexing policy.
     ///
     /// The caller supplies the line number in the enclosing field section.
-    /// The selected storage is constructed from the complete input with
-    /// `From<V>` after checking the name, direction and repetition.
+    /// Each slot must support the same input type via `From<V>` and its
+    /// storage must be `Unpin`. Only the matching slot performs the conversion,
+    /// after checking the name, direction and repetition. The built-in
+    /// decoders also require `Default` on the storage to replace the value
+    /// taken from the receiver, even on a syntax error.
     ///
     /// # Panics
     ///

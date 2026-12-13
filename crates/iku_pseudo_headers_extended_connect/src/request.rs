@@ -2,6 +2,7 @@
 
 use crate::{Part, ProtocolField};
 use bytes::Bytes;
+use core::fmt;
 use iku_pseudo_headers::{
     AuthorityField, MethodField, Part as Http, Path, PathField, PseudoHeaderCollector,
     PseudoHeadersPart, RequestPseudoHeaders, RequestPseudoHeadersError, SchemeField, StatusField,
@@ -28,7 +29,6 @@ type Data<F, S> = <S as StorageFor<F>>::Data;
 ///
 /// Authority follows the URI rules. An absent `:authority` is preserved
 /// until the HTTP version has checked the ordinary fields.
-#[derive(Debug, PartialEq, Eq)]
 pub struct ExtendedConnect<S = Uniform<Bytes>>
 where
     S: StorageFor<ProtocolField>
@@ -46,6 +46,48 @@ where
     pub authority: Option<WithIndexing<Authority<Data<AuthorityField, S>>>>,
     /// The path and query of the target URI.
     pub path: WithIndexing<PathAndQuery<Data<PathField, S>>>,
+}
+
+impl<S> fmt::Debug for ExtendedConnect<S>
+where
+    S: StorageFor<ProtocolField>
+        + StorageFor<SchemeField>
+        + StorageFor<AuthorityField>
+        + StorageFor<PathField>,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ExtendedConnect")
+            .field("method_indexing", &self.method_indexing)
+            .field("protocol", &self.protocol)
+            .field("scheme", &self.scheme)
+            .field("authority", &self.authority)
+            .field("path", &self.path)
+            .finish()
+    }
+}
+
+impl<S> PartialEq for ExtendedConnect<S>
+where
+    S: StorageFor<ProtocolField>
+        + StorageFor<SchemeField>
+        + StorageFor<AuthorityField>
+        + StorageFor<PathField>,
+{
+    fn eq(&self, other: &Self) -> bool {
+        self.method_indexing == other.method_indexing
+            && self.protocol == other.protocol
+            && self.scheme == other.scheme
+            && self.authority == other.authority
+            && self.path == other.path
+    }
+}
+
+impl<S> Eq for ExtendedConnect<S> where
+    S: StorageFor<ProtocolField>
+        + StorageFor<SchemeField>
+        + StorageFor<AuthorityField>
+        + StorageFor<PathField>
+{
 }
 
 /// The collected fields do not form a request in this protocol selection.

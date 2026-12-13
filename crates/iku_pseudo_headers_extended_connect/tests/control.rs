@@ -182,6 +182,10 @@ type MixedControl<'a> =
 
 #[test]
 fn extended_control_projects_each_field_storage_and_retains_borrows() {
+    fn assert_equal<T: Eq + core::fmt::Debug>(left: &T, right: &T) {
+        assert_eq!(left, right);
+    }
+
     let method = *b"CONNECT";
     let scheme = *b"HtTpS";
     let path = *b"/Chat?A=b";
@@ -227,6 +231,23 @@ fn extended_control_projects_each_field_storage_and_retains_borrows() {
     );
 
     let returned: ExtendedConnect<Mixed<'_>> = ExtendedConnect::from(&control);
+    let mut different: ExtendedConnect<Mixed<'_>> = ExtendedConnect::from(&control);
+    assert_equal(&returned, &different);
+    different.path.indexing = Allow;
+    assert_ne!(returned, different);
+
+    let debug = format!("{returned:?}");
+    assert!(debug.starts_with("ExtendedConnect"));
+    for field in [
+        "method_indexing:",
+        "protocol:",
+        "scheme:",
+        "authority:",
+        "path:",
+    ] {
+        assert!(debug.contains(field), "{debug}");
+    }
+
     assert_eq!(returned.method_indexing, Never);
     assert_eq!(returned.scheme.indexing, NoInsert);
     assert_eq!(returned.authority.unwrap().indexing, Never);

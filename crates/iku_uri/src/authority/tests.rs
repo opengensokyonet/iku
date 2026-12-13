@@ -53,7 +53,9 @@ fn authority_retains_the_spelling_of_the_host() {
     // RFC 3986 §3.2.2: hosts are case-insensitive.
     let a = ok("EXAMPLE.Com:80");
     assert_eq!(a.host_bytes(), b"EXAMPLE.Com");
-    assert_eq!(a.host(), Host::RegName(b"EXAMPLE.Com"));
+    assert!(matches!(a.host(), Host::RegName(b"EXAMPLE.Com")));
+    assert_eq!(a.host(), ok("example.com").host());
+    assert_ne!(a.host(), ok("example.org").host());
     assert_eq!(a, ok("example.com:80"));
 }
 
@@ -140,7 +142,10 @@ fn authority_reads_an_ip_future_literal() {
     assert_eq!(a.host(), Host::IpFuture(b"v7.fe80::1"));
     assert_eq!(a.host_bytes(), b"[v7.fe80::1]");
     let a = ok("[V7.FE80::1]:80");
-    assert_eq!(a.host(), Host::IpFuture(b"V7.FE80::1"));
+    assert!(matches!(a.host(), Host::IpFuture(b"V7.FE80::1")));
+    assert_eq!(a.host(), ok("[v7.fe80::1]").host());
+    assert_ne!(a.host(), ok("[v7.fe80::2]").host());
+    assert_ne!(ok("[v7.a]").host(), ok("v7.a").host());
     assert_eq!(a.port(), Some(80));
 }
 

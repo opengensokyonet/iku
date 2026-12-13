@@ -7,6 +7,7 @@ use crate::{
     collector::{Cell, Data},
 };
 use bytes::Bytes;
+use core::fmt;
 use iku_semantics::{
     field::{FieldIndexing, WithIndexing},
     head::RequestControlError,
@@ -21,7 +22,6 @@ use snafu::{OptionExt, Snafu};
 ///
 /// Only an actual `:authority` is stored here. The HTTP version checks
 /// `Host` before supplying a fallback to the request control data.
-#[derive(Debug, PartialEq, Eq)]
 pub enum RequestPseudoHeaders<S = Uniform<Bytes>>
 where
     S: StorageFor<MethodField>
@@ -58,6 +58,121 @@ where
         /// The policy of the literal asterisk.
         path_indexing: FieldIndexing,
     },
+}
+
+impl<S> fmt::Debug for RequestPseudoHeaders<S>
+where
+    S: StorageFor<MethodField>
+        + StorageFor<SchemeField>
+        + StorageFor<AuthorityField>
+        + StorageFor<PathField>,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Standard {
+                method,
+                scheme,
+                authority,
+                path,
+            } => f
+                .debug_struct("Standard")
+                .field("method", method)
+                .field("scheme", scheme)
+                .field("authority", authority)
+                .field("path", path)
+                .finish(),
+            Self::Connect {
+                method_indexing,
+                authority,
+            } => f
+                .debug_struct("Connect")
+                .field("method_indexing", method_indexing)
+                .field("authority", authority)
+                .finish(),
+            Self::Asterisk {
+                method_indexing,
+                scheme,
+                authority,
+                path_indexing,
+            } => f
+                .debug_struct("Asterisk")
+                .field("method_indexing", method_indexing)
+                .field("scheme", scheme)
+                .field("authority", authority)
+                .field("path_indexing", path_indexing)
+                .finish(),
+        }
+    }
+}
+
+impl<S> PartialEq for RequestPseudoHeaders<S>
+where
+    S: StorageFor<MethodField>
+        + StorageFor<SchemeField>
+        + StorageFor<AuthorityField>
+        + StorageFor<PathField>,
+{
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::Standard {
+                    method,
+                    scheme,
+                    authority,
+                    path,
+                },
+                Self::Standard {
+                    method: other_method,
+                    scheme: other_scheme,
+                    authority: other_authority,
+                    path: other_path,
+                },
+            ) => {
+                method == other_method
+                    && scheme == other_scheme
+                    && authority == other_authority
+                    && path == other_path
+            }
+            (
+                Self::Connect {
+                    method_indexing,
+                    authority,
+                },
+                Self::Connect {
+                    method_indexing: other_method_indexing,
+                    authority: other_authority,
+                },
+            ) => method_indexing == other_method_indexing && authority == other_authority,
+            (
+                Self::Asterisk {
+                    method_indexing,
+                    scheme,
+                    authority,
+                    path_indexing,
+                },
+                Self::Asterisk {
+                    method_indexing: other_method_indexing,
+                    scheme: other_scheme,
+                    authority: other_authority,
+                    path_indexing: other_path_indexing,
+                },
+            ) => {
+                method_indexing == other_method_indexing
+                    && scheme == other_scheme
+                    && authority == other_authority
+                    && path_indexing == other_path_indexing
+            }
+            _ => false,
+        }
+    }
+}
+
+impl<S> Eq for RequestPseudoHeaders<S> where
+    S: StorageFor<MethodField>
+        + StorageFor<SchemeField>
+        + StorageFor<AuthorityField>
+        + StorageFor<PathField>
+{
 }
 
 /// A combination of individually valid pseudo-headers is not an HTTP request.

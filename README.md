@@ -58,7 +58,9 @@ Select a flat list of pseudo-header markers for `PseudoHeaderCollector`. The bas
 
 Converting a control reference back to pseudo-headers clones the stored components. Specify the destination scheme, for example `RequestPseudoHeaders::<Uniform<Bytes>>::from(&control)`, because multiple storage selections can produce the same control type. Removing indexing policies moves the components and preserves borrowed inputs.
 
-The default storage is `Uniform<Bytes>`. Implement `StorageFor<F>` to choose the storage of each marker `F` separately. A field decoder takes one complete value from a direct in-memory receiver, replacing it with its default value even on a syntax error. The caller supplies the field boundary. Storage can include borrowed slices and segmented buffers implementing `AsBuf`.
+The default storage is `Uniform<Bytes>`. Implement `StorageFor<F>` to choose the storage of each marker `F` separately. For each call to `read_field`, every slot must be able to construct its storage from the same input type `V` via `From<V>`. Only the matching slot performs the conversion. The caller supplies one complete value.
+
+The built-in decoders take the value from a direct in-memory receiver and replace it with its default even on a syntax error. This requires `AsBuf + Default + Unpin` on the selected storage. A raw `bytes::buf::Chain` works as input but lacks `Default` for use as this storage. The [segmented request test](crates/iku_pseudo_headers/tests/segmented.rs) shows how to keep both borrowed slices in the head without copying them. Constructing a checked value directly and encoding it do not require `Default`.
 
 Raw access preserves the input spelling. When encoded, schemes and hosts are lowercase and ports use decimal digits without leading zeros. Method, path, query and protocol spelling are preserved. Comparisons and hashing ignore ASCII case in the scheme, host and protocol name. The protocol version is case-sensitive. Use `Authority::eq_normalized` to account for default ports, IP addresses and percent-encoded unreserved characters.
 

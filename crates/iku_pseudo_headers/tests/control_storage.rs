@@ -7,6 +7,7 @@ use iku_pseudo_headers::{
 };
 use iku_semantics::{
     field::{
+        FieldIndexing,
         FieldIndexing::{Allow, Never, NoInsert},
         FieldLine, FieldLineWithoutIndexing, WithIndexing,
     },
@@ -57,6 +58,56 @@ impl<'a> IndexedHeadTypes for Mixed<'a> {
 }
 
 type Collector<'a> = PseudoHeaderCollector<<Part as PseudoHeadersPart>::Fields, Mixed<'a>>;
+
+#[test]
+fn mixed_storage_requests_compare_and_format_by_their_fields() {
+    fn request<'a>(
+        method: &'a [u8],
+        authority: &'a [u8],
+        path: Option<&'a [u8]>,
+        method_indexing: FieldIndexing,
+    ) -> RequestPseudoHeaders<Mixed<'a>> {
+        let mut fields = Collector::new(PseudoHeaderKind::Request).unwrap();
+        fields
+            .read_field(0, b":method", method, method_indexing)
+            .unwrap();
+        fields
+            .read_field(1, b":authority", authority, Never)
+            .unwrap();
+        if let Some(path) = path {
+            fields
+                .read_field(2, b":scheme", b"HtTpS".as_slice(), Allow)
+                .unwrap();
+            fields.read_field(3, b":path", path, Allow).unwrap();
+        }
+        Part::request(fields).unwrap()
+    }
+
+    fn assert_equal<T: Eq + core::fmt::Debug>(left: &T, right: &T) {
+        assert_eq!(left, right);
+    }
+
+    let host = *b"Example.org:443";
+    let equivalent_host = *b"example.org:443";
+    let [standard, connect, asterisk] = [
+        ("Standard", b"GET".as_slice(), Some(b"/items".as_slice())),
+        ("Connect", b"CONNECT".as_slice(), None),
+        ("Asterisk", b"OPTIONS".as_slice(), Some(b"*".as_slice())),
+    ]
+    .map(|(variant, method, path)| {
+        let parsed = request(method, &host, path, NoInsert);
+        assert_equal(&parsed, &request(method, &equivalent_host, path, NoInsert));
+        assert_ne!(parsed, request(method, &host, path, Never));
+        let debug = format!("{parsed:?}");
+        assert!(debug.starts_with(variant));
+        assert!(debug.contains("authority:"));
+        parsed
+    });
+
+    assert_ne!(standard, connect);
+    assert_ne!(standard, asterisk);
+    assert_ne!(connect, asterisk);
+}
 
 #[test]
 fn borrowed_and_owned_values_survive_the_whole_head_conversion() {
