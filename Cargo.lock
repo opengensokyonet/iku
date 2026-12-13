@@ -152,7 +152,7 @@ dependencies = [
 [[package]]
 name = "nitori_call"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=d33b72af6adc3d0e55616aa09ef3b7d5d35aac71#d33b72af6adc3d0e55616aa09ef3b7d5d35aac71"
+source = "git+https://github.com/opengensokyonet/nitori?rev=b3d00053010c2e2b9dee22720393d89e7cdf2a7d#b3d00053010c2e2b9dee22720393d89e7cdf2a7d"
 dependencies = [
  "bytes",
  "futures-core",
@@ -164,7 +164,7 @@ dependencies = [
 [[package]]
 name = "nitori_call_macros"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=d33b72af6adc3d0e55616aa09ef3b7d5d35aac71#d33b72af6adc3d0e55616aa09ef3b7d5d35aac71"
+source = "git+https://github.com/opengensokyonet/nitori?rev=b3d00053010c2e2b9dee22720393d89e7cdf2a7d#b3d00053010c2e2b9dee22720393d89e7cdf2a7d"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -174,7 +174,7 @@ dependencies = [
 [[package]]
 name = "nitori_codec"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=d33b72af6adc3d0e55616aa09ef3b7d5d35aac71#d33b72af6adc3d0e55616aa09ef3b7d5d35aac71"
+source = "git+https://github.com/opengensokyonet/nitori?rev=b3d00053010c2e2b9dee22720393d89e7cdf2a7d#b3d00053010c2e2b9dee22720393d89e7cdf2a7d"
 dependencies = [
  "bytes",
  "nitori_call",
@@ -187,12 +187,12 @@ dependencies = [
 [[package]]
 name = "nitori_hetero"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=d33b72af6adc3d0e55616aa09ef3b7d5d35aac71#d33b72af6adc3d0e55616aa09ef3b7d5d35aac71"
+source = "git+https://github.com/opengensokyonet/nitori?rev=b3d00053010c2e2b9dee22720393d89e7cdf2a7d#b3d00053010c2e2b9dee22720393d89e7cdf2a7d"
 
 [[package]]
 name = "nitori_io"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=d33b72af6adc3d0e55616aa09ef3b7d5d35aac71#d33b72af6adc3d0e55616aa09ef3b7d5d35aac71"
+source = "git+https://github.com/opengensokyonet/nitori?rev=b3d00053010c2e2b9dee22720393d89e7cdf2a7d#b3d00053010c2e2b9dee22720393d89e7cdf2a7d"
 dependencies = [
  "bytes",
  "nitori_call",
@@ -232,7 +232,7 @@ dependencies = [
 [[package]]
 name = "sakuya_var_int"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/sakuya?rev=274f22286b05980df0830097768e7b676ae0c440#274f22286b05980df0830097768e7b676ae0c440"
+source = "git+https://github.com/opengensokyonet/sakuya?rev=426450eec86f5f9a171f9e2ce03b68763e8a59ae#426450eec86f5f9a171f9e2ce03b68763e8a59ae"
 dependencies = [
  "bytes",
  "nitori_call",
