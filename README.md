@@ -32,6 +32,10 @@ A reader can take a whole request or response through `RequestControl` or `Respo
 
 Use `FieldView` to read a line that supplies checked names and values on demand. A reference to any `Field` implements this trait. The returned `FieldName` and `FieldValue` borrow the original storage without rereading it, even for segmented input. Use `Field` directly when you need references to the stored wrappers.
 
+Use `FieldsView::rows` for all ordinary lines and `FieldsView::matching` to select one name. Each occurrence stays in section order. A line returned by `FieldRows::next` can borrow the iterator's scratch space. Use the line before advancing again. For a section or head that retains indexing policies, `indexed_rows` and `matching_indexed` provide `IndexedFieldRows`. Call `next_indexed` to get the name, value and policy together. Alternating `next` and `next_indexed` advances the same cursor.
+
+Custom iterators can implement `nitori_iter::LendNext` on a mutable reference or adapt a regular iterator with `nitori_iter::FromIter`. A field collection can implement lookup with its own index or use `Matching::new` to scan its rows.
+
 Use `ReadField` on a section or an entire head to read a field by its key. For example, `head.read_field(ContentLengthKey)` checks all lengths for agreement. A missing `Host` gives `Ok(None)`, an empty one gives `Ok(Some(HostField::Empty))` on the built-in heads, and repeated lines give an error. A custom head can lend an already checked value. A generic reader can call `Borrow::borrow` on either an owned or a borrowed result.
 
 Use `ParseField<D>` when you already have the values of one field in section order. For example, `HostKey::parse_field(values)` consumes an iterator of `FieldValue<D>` and keeps the original storage in `HostField<D>`. A parser that joins byte sequences can require `Join` on its own storage type. The `Content-Length` parser compares numbers across lines without joining them.
@@ -62,7 +66,7 @@ Raw access preserves the input spelling. When encoded, schemes and hosts are low
 
 Install [rustup](https://rustup.rs/). The repository pins `nightly-2026-11-25` with rustfmt, Clippy and the `x86_64-unknown-none` target in `rust-toolchain.toml`, the toolchain that the other Open Gensokyo Network repositories use; run commands from the repository root so rustup selects this toolchain. `iku_capsule` uses the nightly feature `impl_trait_in_assoc_type`, which crates that define `nitori_call` operations enable; the other packages use none. Packages remain unpublished (`publish = false`).
 
-`snafu`, `nitori_bytes`, `nitori_hetero`, `nitori_call`, `nitori_codec`, `nitori_io` and `sakuya_var_int` (the QUIC variable-length integers that the Capsule Type and Length use, from the sakuya repository) are Git dependencies pinned to specific commits in `Cargo.toml`. Cargo fetches them automatically.
+`snafu`, `nitori_bytes`, `nitori_iter`, `nitori_hetero`, `nitori_call`, `nitori_codec`, `nitori_io` and `sakuya_var_int` (the QUIC variable-length integers that the Capsule Type and Length use, from the sakuya repository) are Git dependencies pinned to specific commits in `Cargo.toml`. Cargo fetches them automatically.
 
 `serde_json` is a development dependency of `iku_structured_fields` only, for the HTTP working group's structured-field test vectors in `crates/iku_structured_fields/tests/vectors/` (BSD 3-Clause; source commit and license in that directory's `README.md`).
 

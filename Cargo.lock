@@ -91,6 +91,7 @@ dependencies = [
  "nitori_codec",
  "nitori_hetero",
  "nitori_io",
+ "nitori_iter",
  "snafu",
 ]
 
@@ -198,6 +199,11 @@ dependencies = [
  "pin-project-lite",
  "snafu",
 ]
+
+[[package]]
+name = "nitori_iter"
+version = "0.0.0"
+source = "git+https://github.com/opengensokyonet/nitori?rev=279e8819f440295fe3cc92688e5439deabaca8a4#279e8819f440295fe3cc92688e5439deabaca8a4"
 
 [[package]]
 name = "pin-project-lite"

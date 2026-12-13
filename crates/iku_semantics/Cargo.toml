@@ -8,6 +8,7 @@ description = "The value types of HTTP semantics (RFC 9110) that HTTP/1.1, HTTP/
 
 [dependencies]
 nitori_bytes.workspace = true
+nitori_iter.workspace = true
 nitori_hetero.workspace = true
 iku_uri.workspace = true
 bytes.workspace = true

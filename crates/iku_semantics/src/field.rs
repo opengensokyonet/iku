@@ -44,6 +44,7 @@ mod line;
 pub mod list;
 mod name;
 pub(crate) mod octets;
+mod rows;
 mod section;
 mod value;
 mod view;
@@ -54,6 +55,7 @@ pub use line::{
     PlainFieldLine, PlainFields, WithIndexing,
 };
 pub use name::{FieldName, FieldNameError, LowercaseFieldNameError};
+pub use rows::{FieldRows, FieldsView, IndexedFieldRows, IndexedFieldsView, Matching};
 pub use section::{FieldSection, SetCookieNotCombinableError};
 pub use value::{ControlCharacter, FieldValue, FieldValueError};
 pub use view::{FieldView, IndexedFieldView};
