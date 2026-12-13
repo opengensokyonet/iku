@@ -17,8 +17,8 @@ publish = false
 license = "Apache-2.0 OR MIT"
 
 [workspace.dependencies]
-nitori_bytes = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "c6c9960ad1ecf693be4b3030b82e290b12fd7821", default-features = false }
-nitori_iter = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "279e8819f440295fe3cc92688e5439deabaca8a4", default-features = false }
+nitori_bytes = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "2050ff321baf02b9db71d90d17887f451cd983c2", default-features = false }
+nitori_iter = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "2050ff321baf02b9db71d90d17887f451cd983c2", default-features = false }
 nitori_hetero = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "b3d00053010c2e2b9dee22720393d89e7cdf2a7d", default-features = false }
 iku_pseudo_headers = { path = "crates/iku_pseudo_headers" }
 iku_semantics = { path = "crates/iku_semantics" }

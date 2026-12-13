@@ -144,9 +144,10 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "nitori_bytes"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=c6c9960ad1ecf693be4b3030b82e290b12fd7821#c6c9960ad1ecf693be4b3030b82e290b12fd7821"
+source = "git+https://github.com/opengensokyonet/nitori?rev=2050ff321baf02b9db71d90d17887f451cd983c2#2050ff321baf02b9db71d90d17887f451cd983c2"
 dependencies = [
  "bytes",
+ "snafu",
 ]
 
 [[package]]
@@ -203,7 +204,7 @@ dependencies = [
 [[package]]
 name = "nitori_iter"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=279e8819f440295fe3cc92688e5439deabaca8a4#279e8819f440295fe3cc92688e5439deabaca8a4"
+source = "git+https://github.com/opengensokyonet/nitori?rev=2050ff321baf02b9db71d90d17887f451cd983c2#2050ff321baf02b9db71d90d17887f451cd983c2"
 
 [[package]]
 name = "pin-project-lite"
