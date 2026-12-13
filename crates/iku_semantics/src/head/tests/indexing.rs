@@ -79,11 +79,12 @@ fn standard_with_indexing_edits_policies_without_changing_the_uri() {
 #[test]
 fn connect_and_asterisk_keep_their_fixed_method_and_target() {
     let authority = Authority::new(b"example.com:443").unwrap();
-    let mut connect = IndexedHttpRequestControl::connect_with_indexing_policy(
-        Never,
-        marked(authority.clone(), Allow),
-    )
-    .unwrap();
+    let mut connect: IndexedHttpRequestControl =
+        IndexedHttpRequestControl::connect_with_indexing_policy(
+            Never,
+            marked(authority.clone(), Allow),
+        )
+        .unwrap();
     let Sum3::V1(policies) = connect.indexing_mut() else {
         panic!()
     };
@@ -99,7 +100,8 @@ fn connect_and_asterisk_keep_their_fixed_method_and_target() {
 
     let scheme = Scheme::from_static("other").unwrap();
     let target = IndexedAsteriskTarget::new(marked(scheme.clone(), Allow), None, Never).unwrap();
-    let mut asterisk = IndexedHttpRequestControl::asterisk_with_indexing_policy(NoInsert, target);
+    let mut asterisk: IndexedHttpRequestControl =
+        IndexedHttpRequestControl::asterisk_with_indexing_policy(NoInsert, target);
     let Sum3::V2(policies) = asterisk.indexing_mut() else {
         panic!()
     };
@@ -125,7 +127,7 @@ fn explicit_request_constructors_enforce_the_same_rules() {
         Err(RequestControlError::ConnectWithoutAuthorityForm),
     );
     assert_eq!(
-        IndexedHttpRequestControl::connect_with_indexing_policy(
+        IndexedHttpRequestControl::<Bytes>::connect_with_indexing_policy(
             Never,
             marked(Authority::new(b"example.com").unwrap(), Allow),
         ),

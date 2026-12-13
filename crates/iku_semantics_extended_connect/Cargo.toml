@@ -7,6 +7,8 @@ license.workspace = true
 description = "Extended CONNECT request control data for HTTP/2 and HTTP/3"
 
 [dependencies]
+bytes.workspace = true
+nitori_bytes.workspace = true
 iku_semantics.workspace = true
 nitori_hetero.workspace = true
 

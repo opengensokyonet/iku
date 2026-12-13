@@ -9,7 +9,10 @@ pub use view::{
     IndexedTargetUriRef, TargetUriRef,
 };
 
+use bytes::Bytes;
+use core::{fmt, hash::Hash};
 use iku_uri::{Authority, PathAndQuery, Scheme};
+use nitori_bytes::AsBuf;
 use snafu::Snafu;
 
 /// The target of a request (RFC 9110 §7.1).
@@ -19,15 +22,49 @@ use snafu::Snafu;
 /// `*` of OPTIONS. Reconstructing the target URI from what a message carries
 /// (the origin form and `Host` of HTTP/1.1, the `:scheme`, `:authority` and
 /// `:path` of HTTP/2 and HTTP/3) belongs to each HTTP version.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum RequestTarget {
+#[derive(Clone)]
+pub enum RequestTarget<S: AsBuf = Bytes, A: AsBuf = Bytes, P: AsBuf = Bytes> {
     /// The components of a target URI.
-    Uri(TargetUri),
+    Uri(TargetUri<S, A, P>),
     /// The destination of a CONNECT tunnel (§9.3.6).
-    Authority(Authority),
+    Authority(Authority<A>),
     /// `*`: the server rather than a resource, for OPTIONS (§9.3.7), with
     /// the scheme and authority that its target URI is made of (§7.1).
-    Asterisk(AsteriskTarget),
+    Asterisk(AsteriskTarget<S, A>),
+}
+
+impl<S: AsBuf, A: AsBuf, P: AsBuf> fmt::Debug for RequestTarget<S, A, P> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Uri(uri) => f.debug_tuple("Uri").field(uri).finish(),
+            Self::Authority(authority) => f.debug_tuple("Authority").field(authority).finish(),
+            Self::Asterisk(target) => f.debug_tuple("Asterisk").field(target).finish(),
+        }
+    }
+}
+
+impl<S: AsBuf, A: AsBuf, P: AsBuf> PartialEq for RequestTarget<S, A, P> {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Uri(lhs), Self::Uri(rhs)) => lhs == rhs,
+            (Self::Authority(lhs), Self::Authority(rhs)) => lhs == rhs,
+            (Self::Asterisk(lhs), Self::Asterisk(rhs)) => lhs == rhs,
+            _ => false,
+        }
+    }
+}
+
+impl<S: AsBuf, A: AsBuf, P: AsBuf> Eq for RequestTarget<S, A, P> {}
+
+impl<S: AsBuf, A: AsBuf, P: AsBuf> Hash for RequestTarget<S, A, P> {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        core::mem::discriminant(self).hash(state);
+        match self {
+            Self::Uri(uri) => uri.hash(state),
+            Self::Authority(authority) => authority.hash(state),
+            Self::Asterisk(target) => target.hash(state),
+        }
+    }
 }
 
 /// The components of a target URI that HTTP uses: scheme, authority, path
@@ -35,14 +72,16 @@ pub enum RequestTarget {
 ///
 /// An `http` or `https` URI has an authority (§4.2.1, §4.2.2); a URI of
 /// another scheme can lack one.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct TargetUri {
-    scheme: Scheme,
-    authority: Option<Authority>,
-    path_and_query: PathAndQuery,
+#[derive(Clone)]
+pub struct TargetUri<S: AsBuf = Bytes, A: AsBuf = Bytes, P: AsBuf = Bytes> {
+    scheme: Scheme<S>,
+    authority: Option<Authority<A>>,
+    path_and_query: PathAndQuery<P>,
 }
 
-impl TargetUri {
+request_component_traits!(TargetUri<S, A, P> { scheme, authority, path_and_query });
+
+impl<S: AsBuf, A: AsBuf, P: AsBuf> TargetUri<S, A, P> {
     /// Puts the components together.
     ///
     /// # Errors
@@ -50,9 +89,9 @@ impl TargetUri {
     /// [`MissingAuthorityError`] if the scheme is `http` or `https` and there
     /// is no authority.
     pub fn new(
-        scheme: Scheme,
-        authority: Option<Authority>,
-        path_and_query: PathAndQuery,
+        scheme: Scheme<S>,
+        authority: Option<Authority<A>>,
+        path_and_query: PathAndQuery<P>,
     ) -> Result<Self, MissingAuthorityError> {
         check_authority(&scheme, authority.as_ref())?;
         Ok(Self {
@@ -63,22 +102,22 @@ impl TargetUri {
     }
 
     /// The scheme.
-    pub fn scheme(&self) -> &Scheme {
+    pub fn scheme(&self) -> &Scheme<S> {
         &self.scheme
     }
 
     /// The authority, if there is one.
-    pub fn authority(&self) -> Option<&Authority> {
+    pub fn authority(&self) -> Option<&Authority<A>> {
         self.authority.as_ref()
     }
 
     /// The path and the query.
-    pub fn path_and_query(&self) -> &PathAndQuery {
+    pub fn path_and_query(&self) -> &PathAndQuery<P> {
         &self.path_and_query
     }
 
     /// The components, taken apart.
-    pub fn into_parts(self) -> (Scheme, Option<Authority>, PathAndQuery) {
+    pub fn into_parts(self) -> (Scheme<S>, Option<Authority<A>>, PathAndQuery<P>) {
         (self.scheme, self.authority, self.path_and_query)
     }
 }
@@ -94,13 +133,15 @@ impl TargetUri {
 ///
 /// [RFC 9113]: https://www.rfc-editor.org/rfc/rfc9113.html
 /// [RFC 9114]: https://www.rfc-editor.org/rfc/rfc9114.html
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct AsteriskTarget {
-    scheme: Scheme,
-    authority: Option<Authority>,
+#[derive(Clone)]
+pub struct AsteriskTarget<S: AsBuf = Bytes, A: AsBuf = Bytes> {
+    scheme: Scheme<S>,
+    authority: Option<Authority<A>>,
 }
 
-impl AsteriskTarget {
+request_component_traits!(AsteriskTarget<S, A> { scheme, authority });
+
+impl<S: AsBuf, A: AsBuf> AsteriskTarget<S, A> {
     /// Puts the scheme and the authority together.
     ///
     /// # Errors
@@ -108,25 +149,25 @@ impl AsteriskTarget {
     /// [`MissingAuthorityError`] if the scheme is `http` or `https` and there
     /// is no authority.
     pub fn new(
-        scheme: Scheme,
-        authority: Option<Authority>,
+        scheme: Scheme<S>,
+        authority: Option<Authority<A>>,
     ) -> Result<Self, MissingAuthorityError> {
         check_authority(&scheme, authority.as_ref())?;
         Ok(Self { scheme, authority })
     }
 
     /// The scheme.
-    pub fn scheme(&self) -> &Scheme {
+    pub fn scheme(&self) -> &Scheme<S> {
         &self.scheme
     }
 
     /// The authority, if there is one.
-    pub fn authority(&self) -> Option<&Authority> {
+    pub fn authority(&self) -> Option<&Authority<A>> {
         self.authority.as_ref()
     }
 
     /// The scheme and the authority, taken apart.
-    pub fn into_parts(self) -> (Scheme, Option<Authority>) {
+    pub fn into_parts(self) -> (Scheme<S>, Option<Authority<A>>) {
         (self.scheme, self.authority)
     }
 }
@@ -136,9 +177,9 @@ impl AsteriskTarget {
 #[snafu(display("an http or https target URI has no authority"))]
 pub struct MissingAuthorityError;
 
-fn check_authority(
-    scheme: &Scheme,
-    authority: Option<&Authority>,
+fn check_authority<S: AsBuf, A: AsBuf>(
+    scheme: &Scheme<S>,
+    authority: Option<&Authority<A>>,
 ) -> Result<(), MissingAuthorityError> {
     if authority.is_none() && scheme.is_http_or_https() {
         return MissingAuthoritySnafu.fail();

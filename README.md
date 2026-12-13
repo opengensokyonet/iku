@@ -24,6 +24,8 @@ No package uses the standard library; all need `alloc`.
 
 Import the constructor trait for the form you need, such as `StandardRequests` for `standard`. The `HttpRequests::new` constructor accepts a method and a request target when all the ordinary HTTP forms are available. Constructing indexed control data from plain values allows indexing by default. To supply policies explicitly, use the corresponding indexed trait, such as `IndexedStandardRequests` for `standard_with_indexing_policy`.
 
+`IndexedHttpRequestControl<M, S, A, P>` selects storage for the method, scheme, authority and path with query. Each defaults to `Bytes`. The URI target uses just `S, A, P`. The alternatives share `M` so that a generic reader can borrow a `Method<M>` from any of them. CONNECT and OPTIONS for the asterisk target borrow fixed method tokens. Extended CONNECT selects protocol storage separately. Use the constructor traits for fixed-method requests, with a result type when the method storage cannot be inferred.
+
 On indexed control data, `indexing_ref()` borrows the policies, `indexing_mut()` lets you change them individually, and `indexing()` copies them. Both borrowed views support `IntoOwnedIndexing::into_owned`. Keep the indexed head when forwarding with compression. Converting an entire head with `try_into_plain()` drops the policies and joins repeated Cookie lines.
 
 A reader can take a whole request or response through `RequestControl` or `ResponseControl`. With indexed control data, the corresponding indexed traits give access to its policies independently of the ordinary field lines.
@@ -48,7 +50,9 @@ If `set_field` or `append_member` returns an error, the head must still expose t
 
 Select a flat list of pseudo-header markers for `PseudoHeaderCollector`. The base part declares the HTTP fields. The extended CONNECT part contributes only `:protocol`. Each occupied slot holds a checked value and its indexing policy. The collector checks the name, direction, repetition and syntax of each field. Once the section is complete, pass the collector to `Part::request` in the selected package. With extended CONNECT enabled the result is a sum of the base request forms and extended CONNECT. An absent `:protocol` delegates to the base rules. For a response, use the base part's `Part::response` with either selection.
 
-For values stored in `Bytes`, `into_control` builds indexed request control data. The HTTP version checks `Host` against `:authority` before the conversion. `HostField::from_indexed_fields` retains the policy of the actual line. Pass the checked host authority with its policy as a fallback when appropriate. An explicit `:authority` always keeps its own policy. An ordinary CONNECT must supply `:authority` with a port.
+`into_control` moves the selected storage into indexed request control data. The HTTP version checks `Host` against `:authority` before the conversion. `HostField::from_indexed_fields` retains the policy of the actual line. Pass the checked host authority with its policy as a fallback in the storage selected for `:authority`. An explicit `:authority` always keeps its own policy. An ordinary CONNECT must supply `:authority` with a port.
+
+Converting a control reference back to pseudo-headers clones the stored components. Specify the destination scheme, for example `RequestPseudoHeaders::<Uniform<Bytes>>::from(&control)`, because multiple storage selections can produce the same control type. Removing indexing policies moves the components and preserves borrowed inputs.
 
 The default storage is `Uniform<Bytes>`. Implement `StorageFor<F>` to choose the storage of each marker `F` separately. A field decoder takes one complete value from a direct in-memory receiver, replacing it with its default value even on a syntax error. The caller supplies the field boundary. Storage can include borrowed slices and segmented buffers implementing `AsBuf`.
 

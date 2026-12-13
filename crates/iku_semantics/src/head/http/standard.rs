@@ -7,18 +7,26 @@ use crate::method::Method;
 use crate::target::{IndexedTargetUri, IndexedTargetUriRef, TargetUri, TargetUriRef};
 use bytes::Bytes;
 use core::borrow::Borrow;
+use nitori_bytes::AsBuf;
 use nitori_hetero::sum::Alternative;
 
 /// A request for a target URI using a method other than CONNECT.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Standard {
-    method: Method,
-    target: TargetUri,
+pub struct Standard<M: AsBuf = Bytes, S: AsBuf = Bytes, A: AsBuf = Bytes, P: AsBuf = Bytes> {
+    method: Method<M>,
+    target: TargetUri<S, A, P>,
 }
 
-impl RequestControl for Standard {
-    type MethodData = Bytes;
-    type Target<'a> = TargetUriRef<'a>;
+request_value_traits!(Standard<M, S, A, P> {
+    method: Method<M>,
+    target: TargetUri<S, A, P>,
+});
+
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf> RequestControl for Standard<M, S, A, P> {
+    type MethodData = M;
+    type Target<'a>
+        = TargetUriRef<'a, S, A, P>
+    where
+        Self: 'a;
 
     fn method(&self) -> &Method<Self::MethodData> {
         &self.method
@@ -30,15 +38,22 @@ impl RequestControl for Standard {
 }
 
 /// A request for a target URI with indexing policies for its control data.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct IndexedStandard {
-    method: WithIndexing<Method>,
-    target: IndexedTargetUri,
+pub struct IndexedStandard<M: AsBuf = Bytes, S: AsBuf = Bytes, A: AsBuf = Bytes, P: AsBuf = Bytes> {
+    method: WithIndexing<Method<M>>,
+    target: IndexedTargetUri<S, A, P>,
 }
 
-impl RequestControl for IndexedStandard {
-    type MethodData = Bytes;
-    type Target<'a> = IndexedTargetUriRef<'a>;
+request_value_traits!(IndexedStandard<M, S, A, P> {
+    method: WithIndexing<Method<M>>,
+    target: IndexedTargetUri<S, A, P>,
+});
+
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf> RequestControl for IndexedStandard<M, S, A, P> {
+    type MethodData = M;
+    type Target<'a>
+        = IndexedTargetUriRef<'a, S, A, P>
+    where
+        Self: 'a;
 
     fn method(&self) -> &Method<Self::MethodData> {
         &self.method.value
@@ -49,8 +64,8 @@ impl RequestControl for IndexedStandard {
     }
 }
 
-impl IntoPlain for IndexedStandard {
-    type Plain = Standard;
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf> IntoPlain for IndexedStandard<M, S, A, P> {
+    type Plain = Standard<M, S, A, P>;
 
     fn into_plain(self) -> Self::Plain {
         Standard {
@@ -86,10 +101,16 @@ impl<P: Borrow<FieldIndexing>> IntoOwnedIndexing for StandardIndexing<P> {
     }
 }
 
-impl IndexedRequestControl for IndexedStandard {
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf> IndexedRequestControl for IndexedStandard<M, S, A, P> {
     type Indexing = StandardIndexing;
-    type IndexingRef<'a> = StandardIndexing<&'a FieldIndexing>;
-    type IndexingMut<'a> = StandardIndexing<&'a mut FieldIndexing>;
+    type IndexingRef<'a>
+        = StandardIndexing<&'a FieldIndexing>
+    where
+        Self: 'a;
+    type IndexingMut<'a>
+        = StandardIndexing<&'a mut FieldIndexing>
+    where
+        Self: 'a;
 
     fn indexing_ref(&self) -> Self::IndexingRef<'_> {
         let target = self.target();
@@ -113,46 +134,71 @@ impl IndexedRequestControl for IndexedStandard {
 }
 
 /// Constructs requests for a target URI. In a sum, `I` selects the alternative.
-pub trait StandardRequests<I = ()>: Sized {
+pub trait StandardRequests<
+    I = (),
+    M: AsBuf = Bytes,
+    S: AsBuf = Bytes,
+    A: AsBuf = Bytes,
+    P: AsBuf = Bytes,
+>: Sized
+{
     /// Constructs a request for `target`. A control type with indexing policies
     /// uses Allow for the method and each part of the target.
     ///
     /// # Errors
     ///
     /// CONNECT requires the authority form.
-    fn standard(method: Method, target: TargetUri) -> Result<Self, RequestControlError>;
+    fn standard(method: Method<M>, target: TargetUri<S, A, P>)
+    -> Result<Self, RequestControlError>;
 }
 
 /// Constructs requests for a target URI with explicit indexing policies.
 /// In a sum, `I` selects the alternative.
-pub trait IndexedStandardRequests<I = ()>: StandardRequests<I> {
+pub trait IndexedStandardRequests<
+    I = (),
+    M: AsBuf = Bytes,
+    S: AsBuf = Bytes,
+    A: AsBuf = Bytes,
+    P: AsBuf = Bytes,
+>: StandardRequests<I, M, S, A, P>
+{
     /// Constructs a request for `target` with the supplied policies.
     ///
     /// # Errors
     ///
     /// CONNECT requires the authority form.
     fn standard_with_indexing_policy(
-        method: WithIndexing<Method>,
-        target: IndexedTargetUri,
+        method: WithIndexing<Method<M>>,
+        target: IndexedTargetUri<S, A, P>,
     ) -> Result<Self, RequestControlError>;
 }
 
-fn check_method(method: &Method) -> Result<(), RequestControlError> {
-    if *method == Method::CONNECT {
+fn check_method<M: AsBuf>(method: &Method<M>) -> Result<(), RequestControlError> {
+    if method == Method::<M>::connect() {
         return ConnectWithoutAuthorityFormSnafu.fail();
     }
     Ok(())
 }
 
-impl StandardRequests for Standard {
-    fn standard(method: Method, target: TargetUri) -> Result<Self, RequestControlError> {
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf> StandardRequests<(), M, S, A, P>
+    for Standard<M, S, A, P>
+{
+    fn standard(
+        method: Method<M>,
+        target: TargetUri<S, A, P>,
+    ) -> Result<Self, RequestControlError> {
         check_method(&method)?;
         Ok(Self { method, target })
     }
 }
 
-impl StandardRequests for IndexedStandard {
-    fn standard(method: Method, target: TargetUri) -> Result<Self, RequestControlError> {
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf> StandardRequests<(), M, S, A, P>
+    for IndexedStandard<M, S, A, P>
+{
+    fn standard(
+        method: Method<M>,
+        target: TargetUri<S, A, P>,
+    ) -> Result<Self, RequestControlError> {
         Self::standard_with_indexing_policy(
             WithIndexing {
                 value: method,
@@ -163,32 +209,52 @@ impl StandardRequests for IndexedStandard {
     }
 }
 
-impl IndexedStandardRequests for IndexedStandard {
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf> IndexedStandardRequests<(), M, S, A, P>
+    for IndexedStandard<M, S, A, P>
+{
     fn standard_with_indexing_policy(
-        method: WithIndexing<Method>,
-        target: IndexedTargetUri,
+        method: WithIndexing<Method<M>>,
+        target: IndexedTargetUri<S, A, P>,
     ) -> Result<Self, RequestControlError> {
         check_method(&method.value)?;
         Ok(Self { method, target })
     }
 }
 
-impl<I, S: Alternative<Standard, I>> StandardRequests<(Standard, I)> for S {
-    fn standard(method: Method, target: TargetUri) -> Result<Self, RequestControlError> {
+impl<I, M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, T>
+    StandardRequests<(Standard<M, S, A, P>, I), M, S, A, P> for T
+where
+    T: Alternative<Standard<M, S, A, P>, I>,
+{
+    fn standard(
+        method: Method<M>,
+        target: TargetUri<S, A, P>,
+    ) -> Result<Self, RequestControlError> {
         Standard::standard(method, target).map(Self::inject)
     }
 }
 
-impl<I, S: Alternative<IndexedStandard, I>> StandardRequests<(IndexedStandard, I)> for S {
-    fn standard(method: Method, target: TargetUri) -> Result<Self, RequestControlError> {
+impl<I, M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, T>
+    StandardRequests<(IndexedStandard<M, S, A, P>, I), M, S, A, P> for T
+where
+    T: Alternative<IndexedStandard<M, S, A, P>, I>,
+{
+    fn standard(
+        method: Method<M>,
+        target: TargetUri<S, A, P>,
+    ) -> Result<Self, RequestControlError> {
         IndexedStandard::standard(method, target).map(Self::inject)
     }
 }
 
-impl<I, S: Alternative<IndexedStandard, I>> IndexedStandardRequests<(IndexedStandard, I)> for S {
+impl<I, M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, T>
+    IndexedStandardRequests<(IndexedStandard<M, S, A, P>, I), M, S, A, P> for T
+where
+    T: Alternative<IndexedStandard<M, S, A, P>, I>,
+{
     fn standard_with_indexing_policy(
-        method: WithIndexing<Method>,
-        target: IndexedTargetUri,
+        method: WithIndexing<Method<M>>,
+        target: IndexedTargetUri<S, A, P>,
     ) -> Result<Self, RequestControlError> {
         IndexedStandard::standard_with_indexing_policy(method, target).map(Self::inject)
     }

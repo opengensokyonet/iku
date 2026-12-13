@@ -1,8 +1,10 @@
 use bytes::Bytes;
+use core::marker::PhantomData;
 use iku_pseudo_headers::{
-    Part as Http, PseudoHeaderCollector, PseudoHeaderKind, PseudoHeadersPart,
+    AuthorityField, MethodField, Part as Http, PathField, PseudoHeaderCollector, PseudoHeaderKind,
+    PseudoHeadersPart, SchemeField, StatusField, StorageFor,
 };
-use iku_pseudo_headers_extended_connect::{ExtendedConnect, Part};
+use iku_pseudo_headers_extended_connect::{ExtendedConnect, Part, ProtocolField};
 use iku_semantics::{
     field::{
         FieldIndexing::{Allow, Never, NoInsert},
@@ -18,6 +20,7 @@ use iku_semantics::{
 };
 use iku_semantics_extended_connect::IndexedExtendedConnect;
 use iku_uri::Authority;
+use nitori_bytes::AsBuf;
 use nitori_hetero::{
     list::Concat,
     sum::{Sum, Sum2, Sum4},
@@ -87,7 +90,7 @@ fn control_preserves_the_selected_authority_and_each_independent_policy() {
         let original_path = parsed.path.value.as_bytes().as_ptr();
         let original_protocol = parsed.protocol.value.as_bytes().as_ptr();
         let control = parsed.into_control(Some(host())).unwrap();
-        let returned = ExtendedConnect::from(&control);
+        let returned: ExtendedConnect = ExtendedConnect::from(&control);
         assert_eq!(returned.path.value.as_bytes().as_ptr(), original_path);
         assert_eq!(
             returned.protocol.value.as_bytes().as_ptr(),
@@ -126,6 +129,121 @@ fn control_preserves_the_selected_authority_and_each_independent_policy() {
         );
         assert_eq!(plain.target().authority.unwrap().host_bytes(), expected);
     }
+}
+
+struct Mixed<'a>(PhantomData<&'a [u8]>);
+
+#[derive(Default)]
+struct BorrowedMethod<'a>(&'a [u8]);
+
+impl<'a> From<&'a [u8]> for BorrowedMethod<'a> {
+    fn from(bytes: &'a [u8]) -> Self {
+        Self(bytes)
+    }
+}
+
+impl AsBuf for BorrowedMethod<'_> {
+    type Buf<'a>
+        = &'a [u8]
+    where
+        Self: 'a;
+
+    fn as_buf(&self) -> Self::Buf<'_> {
+        self.0
+    }
+}
+
+impl<'a> StorageFor<MethodField> for Mixed<'a> {
+    type Data = BorrowedMethod<'a>;
+}
+
+impl StorageFor<SchemeField> for Mixed<'_> {
+    type Data = Vec<u8>;
+}
+
+impl<'a> StorageFor<AuthorityField> for Mixed<'a> {
+    type Data = &'a [u8];
+}
+
+impl<'a> StorageFor<PathField> for Mixed<'a> {
+    type Data = &'a [u8];
+}
+
+impl<'a> StorageFor<ProtocolField> for Mixed<'a> {
+    type Data = &'a [u8];
+}
+
+impl StorageFor<StatusField> for Mixed<'_> {
+    type Data = Vec<u8>;
+}
+
+type MixedControl<'a> =
+    IndexedExtendedConnect<BorrowedMethod<'a>, Vec<u8>, &'a [u8], &'a [u8], &'a [u8]>;
+
+#[test]
+fn extended_control_projects_each_field_storage_and_retains_borrows() {
+    let method = *b"CONNECT";
+    let scheme = *b"HtTpS";
+    let path = *b"/Chat?A=b";
+    let protocol = *b"WebSocket/Case";
+    let host = *b"Chat.Example";
+    let mut fields =
+        PseudoHeaderCollector::<Fields, Mixed<'_>>::new(PseudoHeaderKind::Request).unwrap();
+    for (line, (name, value, indexing)) in [
+        (b":method".as_slice(), method.as_slice(), Never),
+        (b":scheme".as_slice(), scheme.as_slice(), NoInsert),
+        (b":path".as_slice(), path.as_slice(), Allow),
+        (b":protocol".as_slice(), protocol.as_slice(), NoInsert),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        fields.read_field(line, name, value, indexing).unwrap();
+    }
+    let Sum2::V1(parsed) = Part::request(fields).unwrap() else {
+        panic!("expected extended CONNECT");
+    };
+    let mut control: MixedControl<'_> = parsed
+        .into_control(Some(WithIndexing {
+            value: Authority::from_data(host.as_slice()).unwrap(),
+            indexing: Never,
+        }))
+        .unwrap();
+    assert_eq!(control.method(), &Method::CONNECT);
+    *control.indexing_mut().path_and_query = Never;
+    let target = control.target();
+    assert_eq!(target.scheme.value.as_bytes(), scheme.as_slice());
+    assert_eq!(
+        target.authority.unwrap().value.host_bytes().as_ptr(),
+        host.as_ptr()
+    );
+    assert_eq!(
+        target.path_and_query.value.as_bytes().as_ptr(),
+        path.as_ptr()
+    );
+    assert_eq!(
+        control.protocol.value.as_bytes().as_ptr(),
+        protocol.as_ptr()
+    );
+
+    let returned: ExtendedConnect<Mixed<'_>> = ExtendedConnect::from(&control);
+    assert_eq!(returned.method_indexing, Never);
+    assert_eq!(returned.scheme.indexing, NoInsert);
+    assert_eq!(returned.authority.unwrap().indexing, Never);
+    assert_eq!(returned.path.indexing, Never);
+    assert_eq!(returned.protocol.indexing, NoInsert);
+    assert_eq!(
+        returned.protocol.value.as_bytes().as_ptr(),
+        protocol.as_ptr()
+    );
+
+    let plain = control.into_plain();
+    assert_eq!(plain.method(), &Method::CONNECT);
+    assert_eq!(
+        plain.target().path_and_query.as_bytes().as_ptr(),
+        path.as_ptr()
+    );
+    assert_eq!(plain.protocol.into_bytes().as_ptr(), protocol.as_ptr());
 }
 
 #[test]

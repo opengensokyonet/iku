@@ -240,8 +240,10 @@ mod conversion {
             Marked<ExtendedConnect>
         ];
         let protocol = Protocol::from_static("websocket").unwrap();
+        let extended: ExtendedConnect =
+            ExtendedConnect::extended_connect(protocol.clone(), target());
         let control: Long = inject(Marked {
-            data: ExtendedConnect::extended_connect(protocol.clone(), target()),
+            data: extended,
             policy: FieldIndexing::Never,
         });
         assert_eq!(control.method(), &Method::CONNECT);

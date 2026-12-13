@@ -7,21 +7,27 @@ use crate::target::{
     AsteriskTarget, AsteriskTargetRef, IndexedAsteriskTarget, IndexedAsteriskTargetRef,
 };
 use bytes::Bytes;
-use core::borrow::Borrow;
+use core::{borrow::Borrow, marker::PhantomData};
+use nitori_bytes::AsBuf;
 use nitori_hetero::sum::Alternative;
 
 /// An OPTIONS request for the asterisk target.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Asterisk {
-    target: AsteriskTarget,
+pub struct Asterisk<M: AsBuf = Bytes, S: AsBuf = Bytes, A: AsBuf = Bytes> {
+    target: AsteriskTarget<S, A>,
+    method_data: PhantomData<fn() -> M>,
 }
 
-impl RequestControl for Asterisk {
-    type MethodData = Bytes;
-    type Target<'a> = AsteriskTargetRef<'a>;
+request_value_traits!(Asterisk<M, S, A> { target: AsteriskTarget<S, A> }; method_data);
+
+impl<M: AsBuf, S: AsBuf, A: AsBuf> RequestControl for Asterisk<M, S, A> {
+    type MethodData = M;
+    type Target<'a>
+        = AsteriskTargetRef<'a, S, A>
+    where
+        Self: 'a;
 
     fn method(&self) -> &Method<Self::MethodData> {
-        Method::options()
+        Method::<M>::options()
     }
 
     fn target(&self) -> Self::Target<'_> {
@@ -31,18 +37,26 @@ impl RequestControl for Asterisk {
 
 /// An OPTIONS request for the asterisk target with indexing policies for its
 /// control data.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct IndexedAsterisk {
+pub struct IndexedAsterisk<M: AsBuf = Bytes, S: AsBuf = Bytes, A: AsBuf = Bytes> {
     method_indexing: FieldIndexing,
-    target: IndexedAsteriskTarget,
+    target: IndexedAsteriskTarget<S, A>,
+    method_data: PhantomData<fn() -> M>,
 }
 
-impl RequestControl for IndexedAsterisk {
-    type MethodData = Bytes;
-    type Target<'a> = IndexedAsteriskTargetRef<'a>;
+request_value_traits!(IndexedAsterisk<M, S, A> {
+    method_indexing: FieldIndexing,
+    target: IndexedAsteriskTarget<S, A>,
+}; method_data);
+
+impl<M: AsBuf, S: AsBuf, A: AsBuf> RequestControl for IndexedAsterisk<M, S, A> {
+    type MethodData = M;
+    type Target<'a>
+        = IndexedAsteriskTargetRef<'a, S, A>
+    where
+        Self: 'a;
 
     fn method(&self) -> &Method<Self::MethodData> {
-        Method::options()
+        Method::<M>::options()
     }
 
     fn target(&self) -> Self::Target<'_> {
@@ -50,12 +64,13 @@ impl RequestControl for IndexedAsterisk {
     }
 }
 
-impl IntoPlain for IndexedAsterisk {
-    type Plain = Asterisk;
+impl<M: AsBuf, S: AsBuf, A: AsBuf> IntoPlain for IndexedAsterisk<M, S, A> {
+    type Plain = Asterisk<M, S, A>;
 
     fn into_plain(self) -> Self::Plain {
         Asterisk {
             target: self.target.into_plain(),
+            method_data: self.method_data,
         }
     }
 }
@@ -86,10 +101,16 @@ impl<P: Borrow<FieldIndexing>> IntoOwnedIndexing for AsteriskIndexing<P> {
     }
 }
 
-impl IndexedRequestControl for IndexedAsterisk {
+impl<M: AsBuf, S: AsBuf, A: AsBuf> IndexedRequestControl for IndexedAsterisk<M, S, A> {
     type Indexing = AsteriskIndexing;
-    type IndexingRef<'a> = AsteriskIndexing<&'a FieldIndexing>;
-    type IndexingMut<'a> = AsteriskIndexing<&'a mut FieldIndexing>;
+    type IndexingRef<'a>
+        = AsteriskIndexing<&'a FieldIndexing>
+    where
+        Self: 'a;
+    type IndexingMut<'a>
+        = AsteriskIndexing<&'a mut FieldIndexing>
+    where
+        Self: 'a;
 
     fn indexing_ref(&self) -> Self::IndexingRef<'_> {
         let target = self.target();
@@ -117,55 +138,85 @@ impl IndexedRequestControl for IndexedAsterisk {
 
 /// Constructs OPTIONS requests for the asterisk target.
 /// In a sum, `I` selects the alternative.
-pub trait AsteriskRequests<I = ()>: Sized {
+pub trait AsteriskRequests<I = (), M: AsBuf = Bytes, S: AsBuf = Bytes, A: AsBuf = Bytes>:
+    Sized
+{
     /// Constructs an OPTIONS request for `target`. A control type with indexing
     /// policies uses Allow for the method and each part of the target.
-    fn asterisk(target: AsteriskTarget) -> Self;
+    fn asterisk(target: AsteriskTarget<S, A>) -> Self;
 }
 
 /// Constructs OPTIONS requests for the asterisk target with explicit indexing
 /// policies. In a sum, `I` selects the alternative.
-pub trait IndexedAsteriskRequests<I = ()>: AsteriskRequests<I> {
+pub trait IndexedAsteriskRequests<I = (), M: AsBuf = Bytes, S: AsBuf = Bytes, A: AsBuf = Bytes>:
+    AsteriskRequests<I, M, S, A>
+{
     /// Constructs an OPTIONS request with the supplied policies.
-    fn asterisk_with_indexing_policy(method: FieldIndexing, target: IndexedAsteriskTarget) -> Self;
+    fn asterisk_with_indexing_policy(
+        method: FieldIndexing,
+        target: IndexedAsteriskTarget<S, A>,
+    ) -> Self;
 }
 
-impl AsteriskRequests for Asterisk {
-    fn asterisk(target: AsteriskTarget) -> Self {
-        Self { target }
-    }
-}
-
-impl AsteriskRequests for IndexedAsterisk {
-    fn asterisk(target: AsteriskTarget) -> Self {
-        Self::asterisk_with_indexing_policy(FieldIndexing::Allow, target.into())
-    }
-}
-
-impl IndexedAsteriskRequests for IndexedAsterisk {
-    fn asterisk_with_indexing_policy(method: FieldIndexing, target: IndexedAsteriskTarget) -> Self {
+impl<M: AsBuf, S: AsBuf, A: AsBuf> AsteriskRequests<(), M, S, A> for Asterisk<M, S, A> {
+    fn asterisk(target: AsteriskTarget<S, A>) -> Self {
         Self {
-            method_indexing: method,
             target,
+            method_data: PhantomData,
         }
     }
 }
 
-impl<I, S: Alternative<Asterisk, I>> AsteriskRequests<(Asterisk, I)> for S {
-    fn asterisk(target: AsteriskTarget) -> Self {
-        Self::inject(Asterisk::asterisk(target))
+impl<M: AsBuf, S: AsBuf, A: AsBuf> AsteriskRequests<(), M, S, A> for IndexedAsterisk<M, S, A> {
+    fn asterisk(target: AsteriskTarget<S, A>) -> Self {
+        Self::asterisk_with_indexing_policy(FieldIndexing::Allow, target.into())
     }
 }
 
-impl<I, S: Alternative<IndexedAsterisk, I>> AsteriskRequests<(IndexedAsterisk, I)> for S {
-    fn asterisk(target: AsteriskTarget) -> Self {
-        Self::inject(IndexedAsterisk::asterisk(target))
+impl<M: AsBuf, S: AsBuf, A: AsBuf> IndexedAsteriskRequests<(), M, S, A>
+    for IndexedAsterisk<M, S, A>
+{
+    fn asterisk_with_indexing_policy(
+        method: FieldIndexing,
+        target: IndexedAsteriskTarget<S, A>,
+    ) -> Self {
+        Self {
+            method_indexing: method,
+            target,
+            method_data: PhantomData,
+        }
     }
 }
 
-impl<I, S: Alternative<IndexedAsterisk, I>> IndexedAsteriskRequests<(IndexedAsterisk, I)> for S {
-    fn asterisk_with_indexing_policy(method: FieldIndexing, target: IndexedAsteriskTarget) -> Self {
-        Self::inject(IndexedAsterisk::asterisk_with_indexing_policy(
+impl<I, M: AsBuf, S: AsBuf, A: AsBuf, T> AsteriskRequests<(Asterisk<M, S, A>, I), M, S, A> for T
+where
+    T: Alternative<Asterisk<M, S, A>, I>,
+{
+    fn asterisk(target: AsteriskTarget<S, A>) -> Self {
+        Self::inject(Asterisk::<M, S, A>::asterisk(target))
+    }
+}
+
+impl<I, M: AsBuf, S: AsBuf, A: AsBuf, T> AsteriskRequests<(IndexedAsterisk<M, S, A>, I), M, S, A>
+    for T
+where
+    T: Alternative<IndexedAsterisk<M, S, A>, I>,
+{
+    fn asterisk(target: AsteriskTarget<S, A>) -> Self {
+        Self::inject(IndexedAsterisk::<M, S, A>::asterisk(target))
+    }
+}
+
+impl<I, M: AsBuf, S: AsBuf, A: AsBuf, T>
+    IndexedAsteriskRequests<(IndexedAsterisk<M, S, A>, I), M, S, A> for T
+where
+    T: Alternative<IndexedAsterisk<M, S, A>, I>,
+{
+    fn asterisk_with_indexing_policy(
+        method: FieldIndexing,
+        target: IndexedAsteriskTarget<S, A>,
+    ) -> Self {
+        Self::inject(IndexedAsterisk::<M, S, A>::asterisk_with_indexing_policy(
             method, target,
         ))
     }

@@ -44,6 +44,44 @@
 
 extern crate alloc;
 
+// Compare, hash and format requests and targets through their checked fields.
+// Deriving these traits would also require them on the storage parameters.
+macro_rules! request_component_traits {
+    ($target:ident<$($lifetime:lifetime,)? $($data:ident),+> { $first:ident $(, $field:ident)* }) => {
+        impl<$($lifetime,)? $($data: nitori_bytes::AsBuf),+> core::fmt::Debug
+            for $target<$($lifetime,)? $($data),+>
+        {
+            fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.debug_struct(stringify!($target))
+                    .field(stringify!($first), &self.$first)
+                    $(.field(stringify!($field), &self.$field))*
+                    .finish()
+            }
+        }
+
+        impl<$($lifetime,)? $($data: nitori_bytes::AsBuf),+> PartialEq
+            for $target<$($lifetime,)? $($data),+>
+        {
+            fn eq(&self, other: &Self) -> bool {
+                self.$first == other.$first $(&& self.$field == other.$field)*
+            }
+        }
+
+        impl<$($lifetime,)? $($data: nitori_bytes::AsBuf),+> Eq
+            for $target<$($lifetime,)? $($data),+>
+        {}
+
+        impl<$($lifetime,)? $($data: nitori_bytes::AsBuf),+> core::hash::Hash
+            for $target<$($lifetime,)? $($data),+>
+        {
+            fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+                core::hash::Hash::hash(&self.$first, state);
+                $(core::hash::Hash::hash(&self.$field, state);)*
+            }
+        }
+    };
+}
+
 mod chars;
 mod codec;
 

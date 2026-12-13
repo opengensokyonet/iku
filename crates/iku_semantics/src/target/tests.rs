@@ -1,5 +1,8 @@
 use super::*;
-use bytes::Bytes;
+use crate::field::{FieldIndexing, WithIndexing};
+use crate::head::{IntoOwnedIndexing, IntoPlain};
+use bytes::{Buf, Bytes, buf::Chain};
+use core::ptr;
 
 fn authority(text: &str) -> Authority {
     Authority::new(text.as_bytes()).unwrap()
@@ -21,17 +24,17 @@ fn target_uri_accepts_http_with_an_authority() {
 fn target_uri_rejects_http_and_https_without_an_authority() {
     // RFC 9110 §4.2.1, §4.2.2.
     assert_eq!(
-        TargetUri::new(Scheme::HTTP, None, PathAndQuery::ROOT),
+        TargetUri::new(Scheme::HTTP, None::<Authority>, PathAndQuery::ROOT),
         Err(MissingAuthorityError)
     );
     assert_eq!(
-        TargetUri::new(Scheme::HTTPS, None, PathAndQuery::ROOT),
+        TargetUri::new(Scheme::HTTPS, None::<Authority>, PathAndQuery::ROOT),
         Err(MissingAuthorityError)
     );
     // Scheme comparisons ignore ASCII case, including for the authority requirement.
     let upper = Scheme::from_static("HTTP").unwrap();
     assert_eq!(
-        TargetUri::new(upper, None, PathAndQuery::ROOT),
+        TargetUri::new(upper, None::<Authority>, PathAndQuery::ROOT),
         Err(MissingAuthorityError)
     );
 }
@@ -39,7 +42,7 @@ fn target_uri_rejects_http_and_https_without_an_authority() {
 #[test]
 fn target_uri_allows_another_scheme_without_an_authority() {
     let scheme = Scheme::from_static("urn").unwrap();
-    let uri = TargetUri::new(scheme.clone(), None, path("/x")).unwrap();
+    let uri = TargetUri::new(scheme.clone(), None::<Authority>, path("/x")).unwrap();
     assert_eq!(uri.scheme(), &scheme);
     assert_eq!(uri.authority(), None);
 }
@@ -67,7 +70,7 @@ fn request_target_variants_compare() {
     assert_eq!(asterisk, asterisk.clone());
     assert_ne!(asterisk, RequestTarget::Uri(uri));
     assert_eq!(
-        RequestTarget::Authority(authority("h:1")),
+        RequestTarget::<Bytes, _, Bytes>::Authority(authority("h:1")),
         RequestTarget::Authority(authority("H:1"))
     );
 }
@@ -94,38 +97,41 @@ fn asterisk_target_holds_the_scheme_and_the_authority() {
 #[test]
 fn asterisk_target_rejects_http_and_https_without_an_authority() {
     assert_eq!(
-        AsteriskTarget::new(Scheme::HTTP, None),
+        AsteriskTarget::new(Scheme::HTTP, None::<Authority>),
         Err(MissingAuthorityError)
     );
     assert_eq!(
-        AsteriskTarget::new(Scheme::HTTPS, None),
+        AsteriskTarget::new(Scheme::HTTPS, None::<Authority>),
         Err(MissingAuthorityError)
     );
 }
 
 #[test]
 fn uri_view_borrows_each_component_from_the_source() {
-    use core::ptr;
     let uri = TargetUri::new(Scheme::HTTPS, Some(authority("h")), path("/a?b")).unwrap();
     let view = TargetUriRef::from(&uri);
     assert!(ptr::eq(view.scheme, uri.scheme()));
     assert!(ptr::eq(view.authority.unwrap(), uri.authority().unwrap()));
     assert!(ptr::eq(view.path_and_query, uri.path_and_query()));
-    let no_authority =
-        TargetUri::new(Scheme::from_static("other").unwrap(), None, path("/a")).unwrap();
+    let no_authority = TargetUri::new(
+        Scheme::from_static("other").unwrap(),
+        None::<Authority>,
+        path("/a"),
+    )
+    .unwrap();
     assert!(TargetUriRef::from(&no_authority).authority.is_none());
 }
 
 #[test]
 fn http_views_preserve_asterisk_and_authority_forms() {
     use nitori_hetero::sum::get;
-    let asterisk =
+    let asterisk: RequestTarget =
         RequestTarget::Asterisk(AsteriskTarget::new(Scheme::HTTPS, Some(authority("h"))).unwrap());
     let view = HttpTargetRef::from(&asterisk);
     let target = get::<AsteriskTargetRef<'_>, _, _>(&view).unwrap();
     assert_eq!(target.scheme, &Scheme::HTTPS);
     assert_eq!(target.authority, Some(&authority("h")));
-    let connect = RequestTarget::Authority(authority("h:443"));
+    let connect: RequestTarget = RequestTarget::Authority(authority("h:443"));
     let view = HttpTargetRef::from(&connect);
     assert_eq!(
         get::<&Authority, _, _>(&view).copied(),
@@ -135,9 +141,6 @@ fn http_views_preserve_asterisk_and_authority_forms() {
 
 #[test]
 fn indexed_uri_view_borrows_each_policy_and_projects_the_original_values() {
-    use crate::field::{FieldIndexing, WithIndexing};
-    use crate::head::IntoPlain;
-    use core::ptr;
     use nitori_hetero::sum::{get, inject};
 
     let scheme = WithIndexing {
@@ -170,8 +173,6 @@ fn indexed_uri_view_borrows_each_policy_and_projects_the_original_values() {
 
 #[test]
 fn indexed_fixed_targets_only_borrow_their_own_components() {
-    use crate::field::{FieldIndexing, WithIndexing};
-    use crate::head::IntoPlain;
     use nitori_hetero::sum::{get, inject};
 
     let host = WithIndexing {
@@ -190,7 +191,7 @@ fn indexed_fixed_targets_only_borrow_their_own_components() {
         indexing: FieldIndexing::Allow,
     };
     let path_indexing = FieldIndexing::NoInsert;
-    let asterisk = IndexedAsteriskTargetRef {
+    let asterisk: IndexedAsteriskTargetRef<'_> = IndexedAsteriskTargetRef {
         scheme: &scheme,
         authority: None,
         path_indexing: &path_indexing,
@@ -203,7 +204,6 @@ fn indexed_fixed_targets_only_borrow_their_own_components() {
 
 #[test]
 fn indexed_targets_check_the_scheme_even_when_it_is_never_indexed() {
-    use crate::field::{FieldIndexing, WithIndexing};
     for scheme in [Scheme::HTTP, Scheme::HTTPS] {
         let scheme = WithIndexing {
             value: scheme,
@@ -214,11 +214,15 @@ fn indexed_targets_check_the_scheme_even_when_it_is_never_indexed() {
             indexing: FieldIndexing::Allow,
         };
         assert_eq!(
-            IndexedTargetUri::new(scheme.clone(), None, root),
+            IndexedTargetUri::new(scheme.clone(), None::<WithIndexing<Authority>>, root),
             Err(MissingAuthorityError)
         );
         assert_eq!(
-            IndexedAsteriskTarget::new(scheme, None, FieldIndexing::Allow),
+            IndexedAsteriskTarget::new(
+                scheme,
+                None::<WithIndexing<Authority>>,
+                FieldIndexing::Allow,
+            ),
             Err(MissingAuthorityError)
         );
     }
@@ -227,7 +231,6 @@ fn indexed_targets_check_the_scheme_even_when_it_is_never_indexed() {
 #[test]
 fn indexed_target_policy_changes_preserve_the_checked_uri() {
     use crate::field::FieldIndexing::{Allow, Never, NoInsert};
-    use crate::head::{IntoOwnedIndexing, IntoPlain};
 
     let plain = TargetUri::new(Scheme::HTTPS, Some(authority("h")), path("/p?q")).unwrap();
     let mut uri = IndexedTargetUri::from(plain.clone());
@@ -249,9 +252,6 @@ fn indexed_target_policy_changes_preserve_the_checked_uri() {
 
 #[test]
 fn absent_authority_has_no_policy_and_asterisk_keeps_its_own() {
-    use crate::field::{FieldIndexing, WithIndexing};
-    use crate::head::{IntoOwnedIndexing, IntoPlain};
-
     let scheme = WithIndexing {
         value: Scheme::from_static("other").unwrap(),
         indexing: FieldIndexing::NoInsert,
@@ -260,21 +260,119 @@ fn absent_authority_has_no_policy_and_asterisk_keeps_its_own() {
         value: path("/p?q"),
         indexing: FieldIndexing::Never,
     };
-    let mut uri = IndexedTargetUri::new(scheme.clone(), None, path).unwrap();
+    let mut uri: IndexedTargetUri = IndexedTargetUri::new(scheme.clone(), None, path).unwrap();
     assert!(uri.indexing_mut().into_owned().authority.is_none());
     assert!(IndexedTargetUriRef::from(&uri).authority.is_none());
     assert!(uri.into_plain().authority().is_none());
 
-    let target = IndexedAsteriskTarget::new(scheme, None, FieldIndexing::Never).unwrap();
+    let target: IndexedAsteriskTarget =
+        IndexedAsteriskTarget::new(scheme, None, FieldIndexing::Never).unwrap();
     let view = IndexedAsteriskTargetRef::from(&target);
     assert!(view.authority.is_none());
     assert_eq!(view.scheme.indexing, FieldIndexing::NoInsert);
     assert_eq!(*view.path_indexing, FieldIndexing::Never);
-    let plain = AsteriskTarget::new(Scheme::from_static("other").unwrap(), None).unwrap();
+    let plain: AsteriskTarget =
+        AsteriskTarget::new(Scheme::from_static("other").unwrap(), None).unwrap();
     assert_eq!(view.into_plain(), AsteriskTargetRef::from(&plain));
     assert_eq!(target.into_plain(), plain);
     let fresh = IndexedAsteriskTarget::from(plain);
     let fresh = IndexedAsteriskTargetRef::from(&fresh);
     assert_eq!(*fresh.path_indexing, FieldIndexing::Allow);
     assert_eq!(fresh.scheme.indexing, FieldIndexing::Allow);
+}
+
+struct Segmented<'a>(&'a [u8], &'a [u8]);
+
+impl AsBuf for Segmented<'_> {
+    type Buf<'a>
+        = Chain<&'a [u8], &'a [u8]>
+    where
+        Self: 'a;
+
+    fn as_buf(&self) -> Self::Buf<'_> {
+        self.0.chain(self.1)
+    }
+}
+
+#[test]
+fn target_uri_strips_indexing_by_reference_and_by_value_with_borrowed_storage() {
+    use nitori_hetero::sum::{get, inject};
+
+    let scheme = *b"HTTPS";
+    let host = *b"ExAmPlE:0443";
+    let path = *b"/a?b";
+    let scheme = Scheme::new(scheme.as_slice()).unwrap();
+    let authority = Authority::from_data(Segmented(&host[..2], &host[2..])).unwrap();
+    let path = PathAndQuery::new(Segmented(&path[..3], &path[3..])).unwrap();
+    let mut indexed =
+        IndexedTargetUri::from(TargetUri::new(scheme, Some(authority), path).unwrap());
+    let policies = indexed.indexing_mut();
+    *policies.authority.unwrap() = FieldIndexing::NoInsert;
+    *policies.path_and_query = FieldIndexing::Never;
+
+    let view = IndexedTargetUriRef::from(&indexed);
+    let target: IndexedHttpTargetRef<'_, &[u8], Segmented<'_>, Segmented<'_>> = inject(view);
+    let plain: HttpTargetRef<'_, &[u8], Segmented<'_>, Segmented<'_>> = target.into_plain();
+    let projected = get::<TargetUriRef<'_, _, _, _>, _, _>(&plain).unwrap();
+    assert!(ptr::eq(projected.scheme, &view.scheme.value));
+    assert!(ptr::eq(
+        projected.authority.unwrap(),
+        &view.authority.unwrap().value,
+    ));
+    assert!(ptr::eq(
+        projected.path_and_query,
+        &view.path_and_query.value
+    ));
+
+    let plain = indexed.into_plain();
+    let equivalent = TargetUri::new(
+        Scheme::new(&b"https"[..]).unwrap(),
+        Some(Authority::from_data(Segmented(b"example", b":443")).unwrap()),
+        PathAndQuery::new(Segmented(b"/a", b"?b")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(plain, equivalent);
+}
+
+#[test]
+fn asterisk_target_strips_indexing_with_non_static_storage() {
+    let scheme = *b"HTTPS";
+    let host = *b"example:443";
+    let target = AsteriskTarget::new(
+        Scheme::new(Segmented(&scheme[..1], &scheme[1..])).unwrap(),
+        Some(Authority::from_data(host.as_slice()).unwrap()),
+    )
+    .unwrap();
+    let indexed = IndexedAsteriskTarget::from(target);
+    let view = IndexedAsteriskTargetRef::from(&indexed);
+    let plain = view.into_plain();
+    assert!(ptr::eq(plain.scheme, &view.scheme.value));
+    assert!(ptr::eq(
+        plain.authority.unwrap(),
+        &view.authority.unwrap().value,
+    ));
+    let (scheme, authority) = indexed.into_plain().into_parts();
+    assert_eq!(scheme, Scheme::HTTPS);
+    assert_eq!(authority.unwrap().as_buf(), host.as_slice());
+}
+
+#[test]
+fn segmented_http_scheme_requires_an_authority() {
+    let scheme = *b"HtTp";
+    let scheme = || Scheme::new(Segmented(&scheme[..2], &scheme[2..])).unwrap();
+    assert_eq!(
+        TargetUri::new(scheme(), None::<Authority<&[u8]>>, PathAndQuery::ROOT),
+        Err(MissingAuthorityError)
+    );
+    assert_eq!(
+        IndexedAsteriskTarget::new(
+            WithIndexing {
+                value: scheme(),
+                indexing: FieldIndexing::Never,
+            },
+            None::<WithIndexing<Authority<&[u8]>>>,
+            FieldIndexing::Allow,
+        ),
+        Err(MissingAuthorityError)
+    );
 }

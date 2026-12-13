@@ -9,56 +9,125 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-use core::borrow::Borrow;
+use bytes::Bytes;
+use core::{
+    borrow::Borrow,
+    fmt,
+    hash::{Hash, Hasher},
+    marker::PhantomData,
+};
 use iku_semantics::{
     field::{FieldIndexing, WithIndexing},
-    head::{Connect, IndexedRequestControl, IntoOwnedIndexing, IntoPlain, RequestControl},
+    head::{IndexedRequestControl, IntoOwnedIndexing, IntoPlain, RequestControl},
     method::Method,
     protocol::Protocol,
     target::{IndexedTargetUri, IndexedTargetUriRef, TargetUri, TargetUriRef},
 };
+use nitori_bytes::AsBuf;
 use nitori_hetero::sum::Alternative;
 
 /// An extended CONNECT always has a protocol and a target URI. Its method
 /// is fixed, so a different method cannot accompany the protocol.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct ExtendedConnect {
+pub struct ExtendedConnect<
+    M: AsBuf = Bytes,
+    S: AsBuf = Bytes,
+    A: AsBuf = Bytes,
+    P: AsBuf = Bytes,
+    R: AsBuf = Bytes,
+> {
     /// The protocol to speak through the tunnel.
-    pub protocol: Protocol,
+    pub protocol: Protocol<R>,
     /// The target URI, including the path and query.
-    pub target: TargetUri,
+    pub target: TargetUri<S, A, P>,
+    method_data: PhantomData<fn() -> M>,
 }
 
-impl RequestControl for ExtendedConnect {
-    type MethodData = <Connect as RequestControl>::MethodData;
-    type Target<'a> = TargetUriRef<'a>;
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf> RequestControl
+    for ExtendedConnect<M, S, A, P, R>
+{
+    type MethodData = M;
+    type Target<'a>
+        = TargetUriRef<'a, S, A, P>
+    where
+        Self: 'a;
 
     fn method(&self) -> &Method<Self::MethodData> {
-        Method::connect()
+        Method::<M>::connect()
     }
 
-    fn target(&self) -> TargetUriRef<'_> {
+    fn target(&self) -> Self::Target<'_> {
         TargetUriRef::from(&self.target)
     }
 }
 
+impl<M: AsBuf, S: AsBuf + Clone, A: AsBuf + Clone, P: AsBuf + Clone, R: AsBuf + Clone> Clone
+    for ExtendedConnect<M, S, A, P, R>
+{
+    fn clone(&self) -> Self {
+        Self {
+            protocol: self.protocol.clone(),
+            target: self.target.clone(),
+            method_data: PhantomData,
+        }
+    }
+}
+
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf> fmt::Debug
+    for ExtendedConnect<M, S, A, P, R>
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ExtendedConnect")
+            .field("protocol", &self.protocol)
+            .field("target", &self.target)
+            .finish()
+    }
+}
+
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf> PartialEq
+    for ExtendedConnect<M, S, A, P, R>
+{
+    fn eq(&self, other: &Self) -> bool {
+        self.protocol == other.protocol && self.target == other.target
+    }
+}
+
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf> Eq for ExtendedConnect<M, S, A, P, R> {}
+
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf> Hash for ExtendedConnect<M, S, A, P, R> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.protocol.hash(state);
+        self.target.hash(state);
+    }
+}
+
 /// An extended CONNECT with indexing policies for its control data.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct IndexedExtendedConnect {
+pub struct IndexedExtendedConnect<
+    M: AsBuf = Bytes,
+    S: AsBuf = Bytes,
+    A: AsBuf = Bytes,
+    P: AsBuf = Bytes,
+    R: AsBuf = Bytes,
+> {
     /// The policy of the fixed CONNECT method.
     pub method_indexing: FieldIndexing,
     /// The protocol and its policy.
-    pub protocol: WithIndexing<Protocol>,
+    pub protocol: WithIndexing<Protocol<R>>,
     /// The target URI with a policy for each component.
-    pub target: IndexedTargetUri,
+    pub target: IndexedTargetUri<S, A, P>,
+    method_data: PhantomData<fn() -> M>,
 }
 
-impl RequestControl for IndexedExtendedConnect {
-    type MethodData = <Connect as RequestControl>::MethodData;
-    type Target<'a> = IndexedTargetUriRef<'a>;
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf> RequestControl
+    for IndexedExtendedConnect<M, S, A, P, R>
+{
+    type MethodData = M;
+    type Target<'a>
+        = IndexedTargetUriRef<'a, S, A, P>
+    where
+        Self: 'a;
 
     fn method(&self) -> &Method<Self::MethodData> {
-        Method::connect()
+        Method::<M>::connect()
     }
 
     fn target(&self) -> Self::Target<'_> {
@@ -66,14 +135,67 @@ impl RequestControl for IndexedExtendedConnect {
     }
 }
 
-impl IntoPlain for IndexedExtendedConnect {
-    type Plain = ExtendedConnect;
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf> IntoPlain
+    for IndexedExtendedConnect<M, S, A, P, R>
+{
+    type Plain = ExtendedConnect<M, S, A, P, R>;
 
     fn into_plain(self) -> Self::Plain {
         ExtendedConnect {
             protocol: self.protocol.into_plain(),
             target: self.target.into_plain(),
+            method_data: PhantomData,
         }
+    }
+}
+
+impl<M: AsBuf, S: AsBuf + Clone, A: AsBuf + Clone, P: AsBuf + Clone, R: AsBuf + Clone> Clone
+    for IndexedExtendedConnect<M, S, A, P, R>
+{
+    fn clone(&self) -> Self {
+        Self {
+            method_indexing: self.method_indexing,
+            protocol: self.protocol.clone(),
+            target: self.target.clone(),
+            method_data: PhantomData,
+        }
+    }
+}
+
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf> fmt::Debug
+    for IndexedExtendedConnect<M, S, A, P, R>
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IndexedExtendedConnect")
+            .field("method_indexing", &self.method_indexing)
+            .field("protocol", &self.protocol)
+            .field("target", &self.target)
+            .finish()
+    }
+}
+
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf> PartialEq
+    for IndexedExtendedConnect<M, S, A, P, R>
+{
+    fn eq(&self, other: &Self) -> bool {
+        self.method_indexing == other.method_indexing
+            && self.protocol == other.protocol
+            && self.target == other.target
+    }
+}
+
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf> Eq
+    for IndexedExtendedConnect<M, S, A, P, R>
+{
+}
+
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf> Hash
+    for IndexedExtendedConnect<M, S, A, P, R>
+{
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.method_indexing.hash(state);
+        self.protocol.hash(state);
+        self.target.hash(state);
     }
 }
 
@@ -106,10 +228,18 @@ impl<P: Borrow<FieldIndexing>> IntoOwnedIndexing for ExtendedConnectIndexing<P> 
     }
 }
 
-impl IndexedRequestControl for IndexedExtendedConnect {
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf> IndexedRequestControl
+    for IndexedExtendedConnect<M, S, A, P, R>
+{
     type Indexing = ExtendedConnectIndexing;
-    type IndexingRef<'a> = ExtendedConnectIndexing<&'a FieldIndexing>;
-    type IndexingMut<'a> = ExtendedConnectIndexing<&'a mut FieldIndexing>;
+    type IndexingRef<'a>
+        = ExtendedConnectIndexing<&'a FieldIndexing>
+    where
+        Self: 'a;
+    type IndexingMut<'a>
+        = ExtendedConnectIndexing<&'a mut FieldIndexing>
+    where
+        Self: 'a;
 
     fn indexing_ref(&self) -> Self::IndexingRef<'_> {
         let target = self.target();
@@ -157,31 +287,55 @@ impl IndexedRequestControl for IndexedExtendedConnect {
 ///     ExtendedConnect::extended_connect(protocol, target)
 /// }
 /// ```
-pub trait ExtendedConnectRequests<I = ()>: Sized {
+pub trait ExtendedConnectRequests<
+    I = (),
+    M: AsBuf = Bytes,
+    S: AsBuf = Bytes,
+    A: AsBuf = Bytes,
+    P: AsBuf = Bytes,
+    R: AsBuf = Bytes,
+>: Sized
+{
     /// Constructs the request for `protocol` at `target`. A control type
     /// with indexing policies uses Allow for every part of the control data.
-    fn extended_connect(protocol: Protocol, target: TargetUri) -> Self;
+    fn extended_connect(protocol: Protocol<R>, target: TargetUri<S, A, P>) -> Self;
 }
 
-impl ExtendedConnectRequests for ExtendedConnect {
-    fn extended_connect(protocol: Protocol, target: TargetUri) -> Self {
-        Self { protocol, target }
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf> ExtendedConnectRequests<(), M, S, A, P, R>
+    for ExtendedConnect<M, S, A, P, R>
+{
+    fn extended_connect(protocol: Protocol<R>, target: TargetUri<S, A, P>) -> Self {
+        Self {
+            protocol,
+            target,
+            method_data: PhantomData,
+        }
     }
 }
 
 /// Constructs extended CONNECT requests with explicit indexing policies.
 /// In a sum, `I` selects the extended CONNECT alternative.
-pub trait IndexedExtendedConnectRequests<I = ()>: ExtendedConnectRequests<I> {
+pub trait IndexedExtendedConnectRequests<
+    I = (),
+    M: AsBuf = Bytes,
+    S: AsBuf = Bytes,
+    A: AsBuf = Bytes,
+    P: AsBuf = Bytes,
+    R: AsBuf = Bytes,
+>: ExtendedConnectRequests<I, M, S, A, P, R>
+{
     /// Constructs the request for `protocol` at `target` with the supplied policies.
     fn extended_connect_with_indexing_policy(
         method: FieldIndexing,
-        protocol: WithIndexing<Protocol>,
-        target: IndexedTargetUri,
+        protocol: WithIndexing<Protocol<R>>,
+        target: IndexedTargetUri<S, A, P>,
     ) -> Self;
 }
 
-impl ExtendedConnectRequests for IndexedExtendedConnect {
-    fn extended_connect(protocol: Protocol, target: TargetUri) -> Self {
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf> ExtendedConnectRequests<(), M, S, A, P, R>
+    for IndexedExtendedConnect<M, S, A, P, R>
+{
+    fn extended_connect(protocol: Protocol<R>, target: TargetUri<S, A, P>) -> Self {
         Self::extended_connect_with_indexing_policy(
             FieldIndexing::Allow,
             WithIndexing {
@@ -193,41 +347,52 @@ impl ExtendedConnectRequests for IndexedExtendedConnect {
     }
 }
 
-impl IndexedExtendedConnectRequests for IndexedExtendedConnect {
+impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf>
+    IndexedExtendedConnectRequests<(), M, S, A, P, R> for IndexedExtendedConnect<M, S, A, P, R>
+{
     fn extended_connect_with_indexing_policy(
         method: FieldIndexing,
-        protocol: WithIndexing<Protocol>,
-        target: IndexedTargetUri,
+        protocol: WithIndexing<Protocol<R>>,
+        target: IndexedTargetUri<S, A, P>,
     ) -> Self {
         Self {
             method_indexing: method,
             protocol,
             target,
+            method_data: PhantomData,
         }
     }
 }
 
-impl<I, S: Alternative<ExtendedConnect, I>> ExtendedConnectRequests<(ExtendedConnect, I)> for S {
-    fn extended_connect(protocol: Protocol, target: TargetUri) -> Self {
+impl<I, M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf, T>
+    ExtendedConnectRequests<(ExtendedConnect<M, S, A, P, R>, I), M, S, A, P, R> for T
+where
+    T: Alternative<ExtendedConnect<M, S, A, P, R>, I>,
+{
+    fn extended_connect(protocol: Protocol<R>, target: TargetUri<S, A, P>) -> Self {
         Self::inject(ExtendedConnect::extended_connect(protocol, target))
     }
 }
 
-impl<I, S: Alternative<IndexedExtendedConnect, I>>
-    ExtendedConnectRequests<(IndexedExtendedConnect, I)> for S
+impl<I, M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf, T>
+    ExtendedConnectRequests<(IndexedExtendedConnect<M, S, A, P, R>, I), M, S, A, P, R> for T
+where
+    T: Alternative<IndexedExtendedConnect<M, S, A, P, R>, I>,
 {
-    fn extended_connect(protocol: Protocol, target: TargetUri) -> Self {
+    fn extended_connect(protocol: Protocol<R>, target: TargetUri<S, A, P>) -> Self {
         Self::inject(IndexedExtendedConnect::extended_connect(protocol, target))
     }
 }
 
-impl<I, S: Alternative<IndexedExtendedConnect, I>>
-    IndexedExtendedConnectRequests<(IndexedExtendedConnect, I)> for S
+impl<I, M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf, T>
+    IndexedExtendedConnectRequests<(IndexedExtendedConnect<M, S, A, P, R>, I), M, S, A, P, R> for T
+where
+    T: Alternative<IndexedExtendedConnect<M, S, A, P, R>, I>,
 {
     fn extended_connect_with_indexing_policy(
         method: FieldIndexing,
-        protocol: WithIndexing<Protocol>,
-        target: IndexedTargetUri,
+        protocol: WithIndexing<Protocol<R>>,
+        target: IndexedTargetUri<S, A, P>,
     ) -> Self {
         Self::inject(
             IndexedExtendedConnect::extended_connect_with_indexing_policy(method, protocol, target),

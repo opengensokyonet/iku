@@ -17,6 +17,8 @@ use nitori_hetero::sum::Sum3;
 
 use FieldIndexing::{Allow, Never, NoInsert};
 
+type BytesRequest = RequestPseudoHeaders;
+
 fn marked<T>(value: T, indexing: FieldIndexing) -> WithIndexing<T> {
     WithIndexing { value, indexing }
 }
@@ -44,7 +46,7 @@ fn asterisk(authority: Option<WithIndexing<Authority>>) -> RequestPseudoHeaders 
 }
 
 fn assert_round_trip(control: &IndexedHttpRequestControl) {
-    let pseudo_headers = RequestPseudoHeaders::from(control);
+    let pseudo_headers = BytesRequest::from(control);
     assert_eq!(pseudo_headers.into_control(None).as_ref(), Ok(control));
 }
 
@@ -60,7 +62,7 @@ fn standard_keeps_each_value_and_policy_through_a_round_trip() {
         scheme,
         authority,
         path,
-    } = RequestPseudoHeaders::from(standard)
+    } = BytesRequest::from(standard)
     else {
         panic!()
     };
@@ -103,7 +105,7 @@ fn asterisk_keeps_the_fixed_method_and_path_policies() {
         scheme,
         authority,
         path_indexing,
-    } = RequestPseudoHeaders::from(asterisk)
+    } = BytesRequest::from(asterisk)
     else {
         panic!()
     };
@@ -130,7 +132,7 @@ fn connect_keeps_the_fixed_method_and_explicit_authority_policies() {
     let RequestPseudoHeaders::Connect {
         method_indexing,
         authority,
-    } = RequestPseudoHeaders::from(connect)
+    } = BytesRequest::from(connect)
     else {
         panic!()
     };
@@ -221,8 +223,7 @@ fn a_custom_bytes_scheme_can_convert_a_target_with_no_authority() {
         panic!()
     };
     assert_eq!(target.authority, None);
-    let RequestPseudoHeaders::Asterisk { authority, .. } = RequestPseudoHeaders::from(&control)
-    else {
+    let RequestPseudoHeaders::Asterisk { authority, .. } = BytesRequest::from(&control) else {
         panic!()
     };
     assert_eq!(authority, None);

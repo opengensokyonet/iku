@@ -6,30 +6,34 @@ use super::{
 };
 use crate::field::{FieldIndexing, WithIndexing};
 use crate::head::{IntoOwnedIndexing, IntoPlain};
+use bytes::Bytes;
 use core::borrow::Borrow;
 use iku_uri::{Authority, PathAndQuery, Scheme};
+use nitori_bytes::AsBuf;
 
 /// A checked target URI with a separate policy for each pseudo-header.
 ///
 /// Ordinary requests and extended CONNECT use the same URI components.
 /// The path and query share the policy of `:path`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct IndexedTargetUri {
-    scheme: WithIndexing<Scheme>,
-    authority: Option<WithIndexing<Authority>>,
-    path_and_query: WithIndexing<PathAndQuery>,
+#[derive(Clone)]
+pub struct IndexedTargetUri<S: AsBuf = Bytes, A: AsBuf = Bytes, P: AsBuf = Bytes> {
+    scheme: WithIndexing<Scheme<S>>,
+    authority: Option<WithIndexing<Authority<A>>>,
+    path_and_query: WithIndexing<PathAndQuery<P>>,
 }
 
-impl IndexedTargetUri {
+request_component_traits!(IndexedTargetUri<S, A, P> { scheme, authority, path_and_query });
+
+impl<S: AsBuf, A: AsBuf, P: AsBuf> IndexedTargetUri<S, A, P> {
     /// Combines the components with their supplied policies.
     ///
     /// # Errors
     ///
     /// [`MissingAuthorityError`] if an HTTP or HTTPS target lacks an authority.
     pub fn new(
-        scheme: WithIndexing<Scheme>,
-        authority: Option<WithIndexing<Authority>>,
-        path_and_query: WithIndexing<PathAndQuery>,
+        scheme: WithIndexing<Scheme<S>>,
+        authority: Option<WithIndexing<Authority<A>>>,
+        path_and_query: WithIndexing<PathAndQuery<P>>,
     ) -> Result<Self, MissingAuthorityError> {
         check_authority(&scheme.value, authority.as_ref().map(|a| &a.value))?;
         Ok(Self {
@@ -72,8 +76,10 @@ impl<P: Borrow<FieldIndexing>> IntoOwnedIndexing for TargetUriIndexing<P> {
     }
 }
 
-impl<'a> From<&'a IndexedTargetUri> for IndexedTargetUriRef<'a> {
-    fn from(uri: &'a IndexedTargetUri) -> Self {
+impl<'a, S: AsBuf, A: AsBuf, P: AsBuf> From<&'a IndexedTargetUri<S, A, P>>
+    for IndexedTargetUriRef<'a, S, A, P>
+{
+    fn from(uri: &'a IndexedTargetUri<S, A, P>) -> Self {
         Self {
             scheme: &uri.scheme,
             authority: uri.authority.as_ref(),
@@ -90,8 +96,8 @@ fn allow<T>(value: T) -> WithIndexing<T> {
 }
 
 /// Starts each present component of a plain target with [`FieldIndexing::Allow`].
-impl From<TargetUri> for IndexedTargetUri {
-    fn from(uri: TargetUri) -> Self {
+impl<S: AsBuf, A: AsBuf, P: AsBuf> From<TargetUri<S, A, P>> for IndexedTargetUri<S, A, P> {
+    fn from(uri: TargetUri<S, A, P>) -> Self {
         Self {
             scheme: allow(uri.scheme),
             authority: uri.authority.map(allow),
@@ -100,8 +106,8 @@ impl From<TargetUri> for IndexedTargetUri {
     }
 }
 
-impl IntoPlain for IndexedTargetUri {
-    type Plain = TargetUri;
+impl<S: AsBuf, A: AsBuf, P: AsBuf> IntoPlain for IndexedTargetUri<S, A, P> {
+    type Plain = TargetUri<S, A, P>;
 
     fn into_plain(self) -> Self::Plain {
         TargetUri {
@@ -114,22 +120,24 @@ impl IntoPlain for IndexedTargetUri {
 
 /// An OPTIONS * target with policies for the scheme, optional authority
 /// and literal asterisk. The fixed path needs only its policy.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct IndexedAsteriskTarget {
-    pub(crate) scheme: WithIndexing<Scheme>,
-    pub(crate) authority: Option<WithIndexing<Authority>>,
+#[derive(Clone)]
+pub struct IndexedAsteriskTarget<S: AsBuf = Bytes, A: AsBuf = Bytes> {
+    pub(crate) scheme: WithIndexing<Scheme<S>>,
+    pub(crate) authority: Option<WithIndexing<Authority<A>>>,
     pub(crate) path_indexing: FieldIndexing,
 }
 
-impl IndexedAsteriskTarget {
+request_component_traits!(IndexedAsteriskTarget<S, A> { scheme, authority, path_indexing });
+
+impl<S: AsBuf, A: AsBuf> IndexedAsteriskTarget<S, A> {
     /// Combines the components with the policy for the literal `*`.
     ///
     /// # Errors
     ///
     /// [`MissingAuthorityError`] if an HTTP or HTTPS target lacks an authority.
     pub fn new(
-        scheme: WithIndexing<Scheme>,
-        authority: Option<WithIndexing<Authority>>,
+        scheme: WithIndexing<Scheme<S>>,
+        authority: Option<WithIndexing<Authority<A>>>,
         path_indexing: FieldIndexing,
     ) -> Result<Self, MissingAuthorityError> {
         check_authority(&scheme.value, authority.as_ref().map(|a| &a.value))?;
@@ -141,8 +149,10 @@ impl IndexedAsteriskTarget {
     }
 }
 
-impl<'a> From<&'a IndexedAsteriskTarget> for IndexedAsteriskTargetRef<'a> {
-    fn from(target: &'a IndexedAsteriskTarget) -> Self {
+impl<'a, S: AsBuf, A: AsBuf> From<&'a IndexedAsteriskTarget<S, A>>
+    for IndexedAsteriskTargetRef<'a, S, A>
+{
+    fn from(target: &'a IndexedAsteriskTarget<S, A>) -> Self {
         Self {
             scheme: &target.scheme,
             authority: target.authority.as_ref(),
@@ -152,8 +162,8 @@ impl<'a> From<&'a IndexedAsteriskTarget> for IndexedAsteriskTargetRef<'a> {
 }
 
 /// Starts each present component and the literal `*` with [`FieldIndexing::Allow`].
-impl From<AsteriskTarget> for IndexedAsteriskTarget {
-    fn from(target: AsteriskTarget) -> Self {
+impl<S: AsBuf, A: AsBuf> From<AsteriskTarget<S, A>> for IndexedAsteriskTarget<S, A> {
+    fn from(target: AsteriskTarget<S, A>) -> Self {
         Self {
             scheme: allow(target.scheme),
             authority: target.authority.map(allow),
@@ -162,8 +172,8 @@ impl From<AsteriskTarget> for IndexedAsteriskTarget {
     }
 }
 
-impl IntoPlain for IndexedAsteriskTarget {
-    type Plain = AsteriskTarget;
+impl<S: AsBuf, A: AsBuf> IntoPlain for IndexedAsteriskTarget<S, A> {
+    type Plain = AsteriskTarget<S, A>;
 
     fn into_plain(self) -> Self::Plain {
         AsteriskTarget {

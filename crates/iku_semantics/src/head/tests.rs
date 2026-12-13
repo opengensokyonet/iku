@@ -223,10 +223,11 @@ fn each_request_form_has_a_checked_constructor() {
         unreachable!()
     };
     assert_eq!(
-        HttpRequestControl::asterisk(target).method(),
+        HttpRequestControl::<Bytes>::asterisk(target).method(),
         &Method::OPTIONS
     );
-    let plain = HttpRequestControl::connect(Authority::new(b"example.com:443").unwrap()).unwrap();
+    let plain: HttpRequestControl =
+        HttpRequestControl::connect(Authority::new(b"example.com:443").unwrap()).unwrap();
     assert_eq!(plain.method(), &Method::CONNECT);
     assert_eq!(plain.target(), HttpTargetRef::from(&authority_form()));
 }
