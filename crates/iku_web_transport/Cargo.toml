@@ -1,0 +1,22 @@
+[package]
+name = "iku_web_transport"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "The WebTransport capsules and application protocol negotiation fields that HTTP/2 and HTTP/3 share"
+
+[dependencies]
+iku_capsule.workspace = true
+iku_semantics.workspace = true
+iku_structured_fields.workspace = true
+bytes.workspace = true
+snafu.workspace = true
+nitori_bytes.workspace = true
+nitori_call.workspace = true
+nitori_io.workspace = true
+sakuya_var_int.workspace = true
+
+[dev-dependencies]
+nitori_io = { workspace = true, features = ["std"] }
+iku_uri.workspace = true

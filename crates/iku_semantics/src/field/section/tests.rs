@@ -89,10 +89,10 @@ fn a_replacement_group_starts_at_the_first_match_and_keeps_unrelated_lines() {
     ]);
     expected.lines[1].indexing = FieldIndexing::Never;
     expected.lines[4].indexing = FieldIndexing::NoInsert;
-    fields.replace_group(first, [line("x", "two"), line("x", "three")]);
+    fields.replace_lines(first, [line("x", "two"), line("x", "three")]);
     assert_eq!(fields, expected);
 
-    fields.replace_group(line("z", "new"), [line("z", "last")]);
+    fields.replace_lines(line("z", "new"), [line("z", "last")]);
     expected.extend([line("z", "new"), line("z", "last")]);
     assert_eq!(fields, expected);
 }
@@ -136,6 +136,27 @@ fn all_replacement_lines_share_the_policy_and_only_absence_uses_the_default() {
             pair("cookie", "f=6")
         ]
     );
+}
+
+#[test]
+fn a_plain_replacement_takes_the_first_place_and_drops_the_other_lines() {
+    let plain = |n, v| FieldLineWithoutIndexing {
+        name: name(n),
+        value: value(v),
+    };
+    let mut fields: FieldSection<FieldLineWithoutIndexing> =
+        [plain("x", "1"), plain("a", "keep"), plain("x", "2")]
+            .into_iter()
+            .collect();
+    fields.replace_group(name("x"), value("new"), [value("next")]);
+    assert!(fields.iter().map(|line| (&line.name, &line.value)).eq([
+        (&name("x"), &value("new")),
+        (&name("x"), &value("next")),
+        (&name("a"), &value("keep")),
+    ]));
+
+    fields.replace_group(name("z"), value("last"), []);
+    assert_eq!(fields.iter().last(), Some(&plain("z", "last")));
 }
 
 #[test]

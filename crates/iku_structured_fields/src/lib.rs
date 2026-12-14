@@ -15,8 +15,10 @@
 //! - Reading: `from_fields` parses the lines of a field in a
 //!   [`FieldSection`](iku_semantics::field::FieldSection) as if they were
 //!   combined (§4.2); [`List::members`] and [`Dictionary::entries`] give the
-//!   members one at a time without combining. Parsing is strict: on any
-//!   error the recipient ignores the whole field (§2.2).
+//!   members one at a time without combining, and
+//!   [`List::members_from_values`] does so for lines that a caller has by
+//!   value, as a field parser does. Parsing is strict: on any error the
+//!   recipient ignores the whole field (§2.2).
 //!   Both plain and indexed lines can be read. The parser reads each value
 //!   across chunk boundaries without first joining the whole line. Byte
 //!   offsets in errors are relative to that line. When a result needs to

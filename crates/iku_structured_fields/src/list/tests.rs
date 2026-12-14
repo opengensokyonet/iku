@@ -318,3 +318,101 @@ fn members_of_a_list_with_an_empty_line_among_several() {
     assert!(all[0].is_ok());
     assert_eq!(all[1], Err(FieldLinesError::EmptyLine { line: 1 }));
 }
+
+// members_from_values
+
+fn from_values(lines: &[&'static str]) -> Vec<Result<ListMember, FieldLinesError>> {
+    List::members_from_values(lines.iter().map(|&line| value(line))).collect()
+}
+
+fn from_section(lines: &[&'static str]) -> Vec<Result<ListMember, FieldLinesError>> {
+    let fields = section(lines);
+    let name = name();
+    List::members(&fields, &name).collect()
+}
+
+#[test]
+fn members_from_values_agree_with_members_over_a_section() {
+    let cases: [&[&'static str]; 11] = [
+        &[],
+        &[""],
+        &["a"],
+        &["a, b", "(c d);x", "5"],
+        &["a", "", "b"],
+        &["", "a"],
+        &["a", ""],
+        &["a,"],
+        &["a", "b c", "d"],
+        &["a;p=\"x\\\"y\", \"q\\\\r\";z=1,  b ;k", "?0"],
+        &["1, (2 3", "4)"],
+    ];
+    for lines in cases {
+        assert_eq!(from_values(lines), from_section(lines), "{lines:?}");
+    }
+}
+
+#[test]
+fn members_from_values_follow_the_lines_in_order() {
+    let mut members = List::members_from_values([value("a, b"), value("5")]);
+    assert!(matches!(members.next(), Some(Ok(ListMember::Item(_)))));
+    assert!(matches!(members.next(), Some(Ok(ListMember::Item(_)))));
+    assert_eq!(members.next(), Some(Ok(int_item(5))));
+    assert_eq!(members.next(), None);
+    assert_eq!(members.next(), None);
+}
+
+#[test]
+fn members_from_values_end_after_an_error() {
+    let mut members = List::members_from_values([value("a"), value("b c"), value("d")]);
+    assert!(matches!(members.next(), Some(Ok(_))));
+    assert!(matches!(members.next(), Some(Ok(_))));
+    assert_eq!(
+        members.next(),
+        Some(Err(FieldLinesError::Syntax {
+            line: 1,
+            source: SyntaxError::ExpectedComma { index: 2 }
+        }))
+    );
+    assert_eq!(members.next(), None);
+    assert_eq!(members.next(), None);
+}
+
+#[test]
+fn members_from_values_report_the_error_of_a_later_member_in_its_line() {
+    let mut members = List::members_from_values([value("a, b, ,")]);
+    assert!(matches!(members.next(), Some(Ok(_))));
+    assert!(matches!(members.next(), Some(Ok(_))));
+    assert_eq!(
+        members.next(),
+        Some(Err(FieldLinesError::Syntax {
+            line: 0,
+            source: SyntaxError::InvalidBareItemStart { index: 6 }
+        }))
+    );
+    assert_eq!(members.next(), None);
+}
+
+#[test]
+fn members_from_values_read_segmented_lines() {
+    use bytes::Buf as _;
+    let text: &'static [u8] = b"a;p=\"x\\\"y\", \"long, string\";k=:AQID:, (1 2);z, b";
+    let expected: Vec<_> = from_values(&[core::str::from_utf8(text).unwrap()])
+        .into_iter()
+        .collect();
+    assert_eq!(expected.len(), 4);
+    // Split the line at every byte, so each member starts, ends or crosses
+    // a chunk boundary somewhere.
+    for at in 0..=text.len() {
+        let (head, tail) = text.split_at(at);
+        let line =
+            FieldValue::new(Bytes::from_static(head).chain(Bytes::from_static(tail))).unwrap();
+        let members: Vec<_> = List::members_from_values([line]).collect();
+        assert_eq!(members, expected, "split at {at}");
+    }
+}
+
+#[test]
+fn members_from_values_of_no_values_are_none() {
+    let none: [FieldValue; 0] = [];
+    assert_eq!(List::members_from_values(none).count(), 0);
+}

@@ -1,6 +1,6 @@
 //! Field sections (RFC 9110 §5.2, §5.3).
 
-use super::{Field, FieldIndexing, FieldLine, FieldName, FieldValue};
+use super::{Field, FieldIndexing, FieldLine, FieldLineWithoutIndexing, FieldName, FieldValue};
 use alloc::vec::Vec;
 use bytes::{BufMut, Bytes, BytesMut};
 use nitori_bytes::AsBuf;
@@ -57,7 +57,7 @@ impl<L: Field> FieldSection<L> {
 
     /// Replaces all occurrences of one field with its prepared lines.
     /// The caller supplies lines of the same name, in their final order.
-    pub(crate) fn replace_group(&mut self, first: L, rest: impl IntoIterator<Item = L>) {
+    fn replace_lines(&mut self, first: L, rest: impl IntoIterator<Item = L>) {
         let slot = self.replacement_slot(first.name(), |_| {});
         self.place_group(slot, first, rest);
     }
@@ -206,10 +206,44 @@ impl<L: Field> FieldSection<L> {
     }
 }
 
+impl FieldSection<FieldLineWithoutIndexing> {
+    /// Sets the field `name` to the lines with the values `first` and then
+    /// `rest`, in order, as the typed setters do ([`SetField`]).
+    ///
+    /// The new lines take the place of the first old line of the field, and
+    /// the other old lines of it go; unrelated lines keep their content and
+    /// order. A field that was absent goes at the end. To remove a field, use
+    /// [`remove_all`](Self::remove_all).
+    ///
+    /// [`SetField`]: super::SetField
+    pub fn replace_group(
+        &mut self,
+        name: FieldName,
+        first: FieldValue,
+        rest: impl IntoIterator<Item = FieldValue>,
+    ) {
+        let line = |value| FieldLineWithoutIndexing {
+            name: name.clone(),
+            value,
+        };
+        self.replace_lines(line(first), rest.into_iter().map(line));
+    }
+}
+
 impl FieldSection {
-    /// Sets every line of the new group to the same policy. Observe all the
-    /// matches, including duplicates that will be discarded, in one pass.
-    pub(crate) fn replace_indexed_group(
+    /// Sets the field `name` to the lines with the values `first` and then
+    /// `rest`, in order, as the typed setters do ([`SetField`]).
+    ///
+    /// The new lines take the place of the first old line of the field, and
+    /// the other old lines of it go; unrelated lines keep their content,
+    /// order and policy. A field that was absent goes at the end. Every new
+    /// line takes the strictest policy among the old lines of the field
+    /// (`Never`, then `NoInsert`, then `Allow`), or the default policy of the
+    /// name ([`FieldIndexing::default_for`]) when the field was absent. To
+    /// remove a field, use [`remove_all`](Self::remove_all).
+    ///
+    /// [`SetField`]: super::SetField
+    pub fn replace_indexed_group(
         &mut self,
         name: FieldName,
         first: FieldValue,
@@ -217,6 +251,8 @@ impl FieldSection {
     ) {
         use FieldIndexing::{Allow, Never, NoInsert};
 
+        // Observe all the matches, including duplicates that will be
+        // discarded, in one pass.
         let mut indexing = Allow;
         let slot = self.replacement_slot(&name, |old| {
             indexing = match (indexing, old.indexing) {

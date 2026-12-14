@@ -1,0 +1,132 @@
+//! Reading and writing the value of a WT_CLOSE_SESSION capsule.
+
+use super::{ApplicationErrorMessage, CloseSession, CloseSessionHeader};
+use alloc::{string::String, vec::Vec};
+use core::str::Utf8Error;
+use nitori_call::{ReceiverAccess, call};
+use nitori_io::{
+    Combine,
+    calls::{ReadBeError, ReadExactError, WriteAllError, WriteBeError},
+    prelude::*,
+};
+use snafu::{ResultExt, Snafu};
+
+/// Reads the value of a WT_CLOSE_SESSION capsule whose header is `header`
+/// (HTTP/3 §6): the 32-bit Application Error Code, then the Application Error
+/// Message, which takes up the rest of the value.
+///
+/// The stream is at the start of the value, after the capsule header that
+/// [`iku_capsule::read_capsule_header`] read. The operation reads exactly the
+/// value, `4 + header.message_len()` bytes, and not into the next capsule,
+/// and holds only the message. It reads from streams without metadata.
+///
+/// # Errors
+///
+/// [`ReadCloseSessionError`]: the stream ended inside the value, which is a
+/// truncated capsule (RFC 9297 §3.3), reading failed, or the message is not
+/// UTF-8, for which the receiver resets the stream with H3_MESSAGE_ERROR
+/// (HTTP/3 §6). After an error the stream is somewhere inside the value.
+#[call(sync)]
+pub async fn read_close_session<F: Read<Metadata = ()>, A: ReceiverAccess<Family = F>>(
+    io: &mut A,
+    header: CloseSessionHeader,
+) -> Result<CloseSession, ReadCloseSessionError<F::Error>> {
+    let application_error_code = io
+        .read_be::<u32>()
+        .await
+        .context(read_close_session_error::CodeSnafu)?
+        .value;
+    let message_len = header.message_len();
+    let mut bytes = Vec::with_capacity(message_len);
+    io.read_exact(&mut bytes, message_len)
+        .await
+        .context(read_close_session_error::MessageSnafu)?;
+    let text = String::from_utf8(bytes)
+        .map_err(|error| error.utf8_error())
+        .context(read_close_session_error::MessageNotUtf8Snafu)?;
+    Ok(CloseSession {
+        application_error_code,
+        // The header checked the length, and the text is that many bytes.
+        application_error_message: ApplicationErrorMessage(text),
+    })
+}
+
+/// The value of a WT_CLOSE_SESSION capsule could not be read (HTTP/3 §6).
+#[derive(Debug, Snafu)]
+#[snafu(module(read_close_session_error))]
+pub enum ReadCloseSessionError<E> {
+    /// The Application Error Code could not be read: the stream ended inside
+    /// it, or reading failed.
+    #[snafu(display("could not read the application error code"))]
+    Code {
+        /// Why.
+        source: ReadBeError<E>,
+    },
+    /// The Application Error Message could not be read: the stream ended
+    /// inside it, or reading failed.
+    #[snafu(display("could not read the application error message"))]
+    Message {
+        /// Why.
+        source: ReadExactError<E>,
+    },
+    /// The Application Error Message is not UTF-8.
+    #[snafu(display("the application error message is not UTF-8"))]
+    MessageNotUtf8 {
+        /// Where the text stops being UTF-8.
+        source: Utf8Error,
+    },
+}
+
+/// Writes the value of a WT_CLOSE_SESSION capsule (HTTP/3 §6): the 32-bit
+/// Application Error Code, then the Application Error Message. Returns the
+/// sink's merged report of the bytes written.
+///
+/// The header comes first, as written by [`iku_capsule::write_capsule_header`]
+/// for [`CloseSession::header`], whose length is this value's length.
+///
+/// # Errors
+///
+/// [`WriteCloseSessionValueError`] if writing fails. The bytes written before
+/// are not taken back.
+#[call(sync)]
+pub async fn write_close_session_value<
+    F: Write<(), Report: Combine>,
+    A: ReceiverAccess<Family = F>,
+>(
+    io: &mut A,
+    close_session: &CloseSession,
+) -> Result<F::Report, WriteCloseSessionValueError<F::Error>> {
+    let code = io
+        .write_be(close_session.application_error_code(), ())
+        .await
+        .context(write_close_session_value_error::CodeSnafu)?;
+    let message = io
+        .write_all(
+            close_session
+                .application_error_message()
+                .as_str()
+                .as_bytes(),
+            (),
+        )
+        .await
+        .context(write_close_session_value_error::MessageSnafu)?;
+    Ok(code.combine(message))
+}
+
+/// The value of a WT_CLOSE_SESSION capsule could not be written.
+#[derive(Debug, Snafu)]
+#[snafu(module(write_close_session_value_error))]
+pub enum WriteCloseSessionValueError<E> {
+    /// The Application Error Code could not be written.
+    #[snafu(display("could not write the application error code"))]
+    Code {
+        /// Why.
+        source: WriteBeError<E>,
+    },
+    /// The Application Error Message could not be written.
+    #[snafu(display("could not write the application error message"))]
+    Message {
+        /// Why.
+        source: WriteAllError<E>,
+    },
+}

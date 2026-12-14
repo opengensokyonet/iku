@@ -85,11 +85,7 @@ impl SetField<ContentLengthKey> for FieldSection<FieldLineWithoutIndexing> {
     type Error = !;
 
     fn set_field(&mut self, _: ContentLengthKey, value: ContentLength) -> Result<(), !> {
-        let line = FieldLineWithoutIndexing {
-            name: ContentLengthKey::name(),
-            value: value.to_field_value(),
-        };
-        self.replace_group(line, []);
+        self.replace_group(ContentLengthKey::name(), value.to_field_value(), []);
         Ok(())
     }
 }

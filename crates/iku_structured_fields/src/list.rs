@@ -2,7 +2,7 @@
 
 use crate::inner_list::InnerList;
 use crate::item::Item;
-use crate::lines::{FieldLinesError, LineMembers, next_member};
+use crate::lines::{FieldLinesError, LineMembers, OwnedLineMembers, next_member};
 use crate::syntax::{Parser, SyntaxError};
 use alloc::vec::Vec;
 use bytes::Bytes;
@@ -99,6 +99,28 @@ impl List {
         name: &'a FieldName,
     ) -> impl Iterator<Item = Result<ListMember, FieldLinesError>> + 'a {
         LineMembers::new(fields.get_all(name), ListMember::parse)
+    }
+
+    /// The members of a list field whose lines `values` hands over one by
+    /// one, parsed one at a time over the lines in order, as if they were
+    /// combined (RFC 9651 §4.2): what [`List::members`] gives over the lines of
+    /// a [`FieldSection`], for a caller that has the values by value, such as
+    /// a field parser.
+    ///
+    /// A line is held while its members are read, and each member is parsed
+    /// from the line when the iterator is advanced. Line numbers in errors
+    /// count the values from 0. Parsing stops at the first error. When any
+    /// member fails to parse, the recipient ignores the whole field (§2.2), so
+    /// a caller acts on the members only after the iterator has ended without
+    /// an error. No values at all is an empty iterator, which the caller must
+    /// tell from an empty list; a single empty line is the empty list and also
+    /// gives no members.
+    ///
+    /// A member split over two lines fails to parse, which §4.2 allows.
+    pub fn members_from_values<D: AsBuf>(
+        values: impl IntoIterator<Item = FieldValue<D>>,
+    ) -> impl Iterator<Item = Result<ListMember, FieldLinesError>> {
+        OwnedLineMembers::new(values.into_iter(), ListMember::parse)
     }
 
     /// Parses the list field `name` in `fields`; `None` when it has no line.

@@ -25,6 +25,16 @@ impl<'a, D: AsBuf> Parser<'a, D> {
         }
     }
 
+    /// A cursor at byte `index` of `source`, as if the bytes before it had
+    /// been scanned: `index` is the position that [`Parser::index`] reported
+    /// when parsing stopped. Resuming a line this way lets the caller drop
+    /// the cursor, which borrows `source`, between two members.
+    pub(crate) fn resume(source: &'a D, index: usize) -> Self {
+        let mut parser = Self::new(source);
+        parser.scan.advance(index);
+        parser
+    }
+
     /// Byte offset from the start of the field line, across chunks.
     pub(crate) fn index(&self) -> usize {
         self.len - self.scan.remaining()

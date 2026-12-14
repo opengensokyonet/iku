@@ -1,0 +1,84 @@
+use super::*;
+use alloc::{string::ToString, vec::Vec};
+use iku_capsule::{ReadCapsuleHeaderHostExt as _, WriteCapsuleHeaderHostExt as _};
+use sakuya_var_int::{VarIntField, VarIntWidth};
+
+fn header_of(capsule_type: u64, length: u64) -> CapsuleHeader {
+    CapsuleHeader::new(
+        CapsuleType::new(VarInt::new(capsule_type).unwrap()),
+        VarInt::new(length).unwrap(),
+    )
+}
+
+#[test]
+fn header_is_type_0x78ae_and_length_zero() {
+    let header = DrainSession::header();
+    assert_eq!(header.capsule_type().get().get(), 0x78ae);
+    assert_eq!(header.length(), VarInt::ZERO);
+    let mut out = Vec::new();
+    out.sync_write_capsule_header_unpin(header).unwrap();
+    assert_eq!(out, [0x80, 0x00, 0x78, 0xae, 0x00]);
+}
+
+#[test]
+fn own_header_is_accepted_and_survives_the_wire() {
+    assert_eq!(
+        DrainSession::from_header(DrainSession::header()),
+        Ok(DrainSession)
+    );
+    let mut out = Vec::new();
+    out.sync_write_capsule_header_unpin(DrainSession::header())
+        .unwrap();
+    let mut input = out.as_slice();
+    let read = input.sync_read_capsule_header_unpin().unwrap().unwrap();
+    assert_eq!(DrainSession::from_header(read), Ok(DrainSession));
+    assert!(input.is_empty());
+}
+
+#[test]
+fn header_with_other_widths_is_accepted() {
+    let wide = CapsuleHeader::with_widths(
+        VarIntField::new(
+            WebTransportCapsuleType::DrainSession.capsule_type(),
+            VarIntWidth::Eight,
+        )
+        .unwrap(),
+        VarIntField::new(VarInt::ZERO, VarIntWidth::Four).unwrap(),
+    );
+    assert_eq!(DrainSession::from_header(wide), Ok(DrainSession));
+}
+
+#[test]
+fn header_of_another_type_is_not_a_drain_session() {
+    for code_point in [0, 0x2843, 0x78ad, 0x190B4D38] {
+        let capsule_type = CapsuleType::new(VarInt::new(code_point).unwrap());
+        assert_eq!(
+            DrainSession::from_header(header_of(code_point, 0)),
+            Err(DrainSessionHeaderError::NotDrainSession { capsule_type })
+        );
+    }
+    assert_eq!(
+        DrainSession::from_header(header_of(0x2843, 0))
+            .unwrap_err()
+            .to_string(),
+        "capsule type 0x2843 is not WT_DRAIN_SESSION (0x78ae)"
+    );
+}
+
+#[test]
+fn header_with_a_value_is_not_empty() {
+    for length in [1, 4, (1 << 62) - 1] {
+        assert_eq!(
+            DrainSession::from_header(header_of(0x78ae, length)),
+            Err(DrainSessionHeaderError::NotEmpty {
+                length: VarInt::new(length).unwrap()
+            })
+        );
+    }
+    assert_eq!(
+        DrainSession::from_header(header_of(0x78ae, 1))
+            .unwrap_err()
+            .to_string(),
+        "a WT_DRAIN_SESSION value of 1 bytes is not empty"
+    );
+}

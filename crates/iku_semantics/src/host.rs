@@ -73,11 +73,7 @@ impl<D: AsBuf> SetField<HostKey, D> for FieldSection<FieldLineWithoutIndexing> {
     type Error = !;
 
     fn set_field(&mut self, _: HostKey, value: HostField<D>) -> Result<(), !> {
-        let line = FieldLineWithoutIndexing {
-            name: HostKey::name(),
-            value: value.to_field_value(),
-        };
-        self.replace_group(line, []);
+        self.replace_group(HostKey::name(), value.to_field_value(), []);
         Ok(())
     }
 }

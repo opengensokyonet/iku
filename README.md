@@ -15,6 +15,7 @@ Each package has its own documentation in its `src/lib.rs`; `cargo doc --workspa
 - `crates/iku_uri`: the parts of a target URI that HTTP uses (RFC 3986), checked when they are constructed: the scheme, the authority, and the path with the query.
 - `crates/iku_structured_fields`: structured field values (RFC 9651): items, lists and dictionaries with their parameters and bare items, parsed from the lines of a field and serialized back; lists and dictionaries can also be read one member at a time.
 - `crates/iku_capsule`: the Capsule Protocol (RFC 9297 §3): capsule headers and values read and written as `nitori_call` operations on a `nitori_io` byte stream, and the fields that the protocol reads and forbids.
+- `crates/iku_web_transport`: the parts of WebTransport that HTTP/2 and HTTP/3 share (draft-ietf-webtrans-http3-17): the capsule types that WebTransport registers, the values of the WT_CLOSE_SESSION and WT_DRAIN_SESSION capsules, and the `WT-Available-Protocols` and `WT-Protocol` fields of application protocol negotiation (§3.3), read and set with `ReadField` and `SetField`.
 
 No package uses the standard library; all need `alloc`.
 
@@ -66,7 +67,7 @@ Raw access preserves the input spelling. When encoded, schemes and hosts are low
 
 ## Development
 
-Install [rustup](https://rustup.rs/). The repository pins `nightly-2026-11-25` with rustfmt, Clippy and the `x86_64-unknown-none` target in `rust-toolchain.toml`, the toolchain that the other Open Gensokyo Network repositories use; run commands from the repository root so rustup selects this toolchain. `iku_capsule` uses the nightly feature `impl_trait_in_assoc_type`, which crates that define `nitori_call` operations enable; the other packages use none. Packages remain unpublished (`publish = false`).
+Install [rustup](https://rustup.rs/). The repository pins `nightly-2026-11-25` with rustfmt, Clippy and the `x86_64-unknown-none` target in `rust-toolchain.toml`, the toolchain that the other Open Gensokyo Network repositories use; run commands from the repository root so rustup selects this toolchain. `iku_capsule` and `iku_web_transport` use the nightly feature `impl_trait_in_assoc_type`, which crates that define `nitori_call` operations enable; the other packages use none. Packages remain unpublished (`publish = false`).
 
 `snafu`, `nitori_bytes`, `nitori_iter`, `nitori_hetero`, `nitori_call`, `nitori_codec`, `nitori_io` and `sakuya_var_int` (the QUIC variable-length integers that the Capsule Type and Length use, from the sakuya repository) are Git dependencies pinned to specific commits in `Cargo.toml`. Cargo fetches them automatically.
 
@@ -82,7 +83,7 @@ cargo test --locked --workspace --all-targets
 cargo test --locked --workspace --all-targets --all-features
 cargo test --locked --workspace --doc
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps
-for package in iku_semantics iku_semantics_extended_connect iku_pseudo_headers iku_pseudo_headers_extended_connect iku_structured_fields iku_capsule; do cargo build --locked -p "$package" --target x86_64-unknown-none; done
+for package in iku_semantics iku_semantics_extended_connect iku_pseudo_headers iku_pseudo_headers_extended_connect iku_structured_fields iku_capsule iku_web_transport; do cargo build --locked -p "$package" --target x86_64-unknown-none; done
 ```
 
 The last command checks that the packages, and with them `iku_uri`, build without the standard library.
