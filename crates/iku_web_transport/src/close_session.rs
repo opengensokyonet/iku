@@ -71,7 +71,8 @@ impl ApplicationErrorMessage {
 
 /// An Application Error Message is more than 1024 bytes (HTTP/3 §6). A
 /// receiver resets the CONNECT stream with H3_MESSAGE_ERROR (HTTP/2 §6.12: a
-/// session error of type WT_ERROR).
+/// session error of type WT_ERROR). A sender meets it too, when
+/// [`ApplicationErrorMessage::new`] is given text that is too long.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Snafu)]
 #[snafu(display(
     "the application error message is {length} bytes, above the limit of {} bytes",
@@ -85,6 +86,24 @@ impl ApplicationErrorMessageTooLongError {
     /// The length of the message in bytes, above
     /// [`ApplicationErrorMessage::MAX_LEN`].
     pub const fn length(self) -> u64 {
+        self.length
+    }
+}
+
+/// The value of a WT_CLOSE_SESSION capsule is shorter than the 4 bytes of the
+/// Application Error Code (HTTP/3 §6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snafu)]
+#[snafu(display(
+    "a WT_CLOSE_SESSION value of {} bytes cannot hold the 4 bytes of the application error code",
+    length.get()
+))]
+pub struct CloseSessionTooShortError {
+    length: VarInt,
+}
+
+impl CloseSessionTooShortError {
+    /// The length of the value, 0 to 3.
+    pub const fn length(self) -> VarInt {
         self.length
     }
 }
@@ -121,7 +140,9 @@ impl CloseSessionHeader {
         }
         let length = header.length();
         let Some(message_len) = length.get().checked_sub(u64::from(ERROR_CODE_LEN)) else {
-            return Err(CloseSessionHeaderError::TooShort { length });
+            return Err(CloseSessionHeaderError::TooShort {
+                source: CloseSessionTooShortError { length },
+            });
         };
         let message_len = match usize::try_from(message_len) {
             Ok(message_len) if message_len <= ApplicationErrorMessage::MAX_LEN => message_len,
@@ -162,13 +183,10 @@ pub enum CloseSessionHeaderError {
         capsule_type: CapsuleType,
     },
     /// The value is shorter than the 4 bytes of the Application Error Code.
-    #[snafu(display(
-        "a WT_CLOSE_SESSION value of {} bytes cannot hold the 4 bytes of the application error code",
-        length.get()
-    ))]
+    #[snafu(display("the value of a WT_CLOSE_SESSION is too short"))]
     TooShort {
-        /// The length of the value, 0 to 3.
-        length: VarInt,
+        /// Why: the length of the value.
+        source: CloseSessionTooShortError,
     },
     /// The message, the value less the code, is longer than the limit.
     #[snafu(display("the application error message of a WT_CLOSE_SESSION is too long"))]

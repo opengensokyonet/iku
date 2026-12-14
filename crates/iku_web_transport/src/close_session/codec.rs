@@ -7,9 +7,10 @@ use nitori_call::{ReceiverAccess, call};
 use nitori_io::{
     Combine,
     calls::{ReadBeError, ReadExactError, WriteAllError, WriteBeError},
+    error::IncompleteError,
     prelude::*,
 };
-use snafu::{ResultExt, Snafu};
+use snafu::{IntoError, ResultExt, Snafu};
 
 /// Reads the value of a WT_CLOSE_SESSION capsule whose header is `header`
 /// (HTTP/3 §6): the 32-bit Application Error Code, then the Application Error
@@ -26,6 +27,11 @@ use snafu::{ResultExt, Snafu};
 /// truncated capsule (RFC 9297 §3.3), reading failed, or the message is not
 /// UTF-8, for which the receiver resets the stream with H3_MESSAGE_ERROR
 /// (HTTP/3 §6). After an error the stream is somewhere inside the value.
+///
+/// If the operation is dropped before it completes, the stream stops
+/// somewhere inside the value as well. A caller that may drop it counts the
+/// bytes that it takes from the stream itself, for example by reading through
+/// a [`ReadLimit`](nitori_io::adapters::ReadLimit), to know where.
 #[call(sync)]
 pub async fn read_close_session<F: Read<Metadata = ()>, A: ReceiverAccess<Family = F>>(
     io: &mut A,
@@ -38,9 +44,22 @@ pub async fn read_close_session<F: Read<Metadata = ()>, A: ReceiverAccess<Family
         .value;
     let message_len = header.message_len();
     let mut bytes = Vec::with_capacity(message_len);
-    io.read_exact(&mut bytes, message_len)
-        .await
-        .context(read_close_session_error::MessageSnafu)?;
+    match io.read_exact(&mut bytes, message_len).await {
+        Ok(()) => {}
+        // invariant: `read_exact` fails this way only when the destination has
+        // less room than `message_len`, and a `Vec` can always take more.
+        Err(ReadExactError::InsufficientCapacity { .. }) => {
+            unreachable!("a Vec has room for the message")
+        }
+        Err(ReadExactError::Incomplete { source }) => {
+            return Err(read_close_session_error::MessageIncompleteSnafu.into_error(source));
+        }
+        Err(ReadExactError::Receiver { source, completed }) => {
+            return Err(
+                read_close_session_error::MessageReceiverSnafu { completed }.into_error(source)
+            );
+        }
+    }
     let text = String::from_utf8(bytes)
         .map_err(|error| error.utf8_error())
         .context(read_close_session_error::MessageNotUtf8Snafu)?;
@@ -62,12 +81,19 @@ pub enum ReadCloseSessionError<E> {
         /// Why.
         source: ReadBeError<E>,
     },
-    /// The Application Error Message could not be read: the stream ended
-    /// inside it, or reading failed.
+    /// The stream ended inside the Application Error Message.
+    #[snafu(display("the stream ended inside the application error message"))]
+    MessageIncomplete {
+        /// Why: the bytes that the message needs, and the bytes that were read.
+        source: IncompleteError,
+    },
+    /// Reading the Application Error Message failed.
     #[snafu(display("could not read the application error message"))]
-    Message {
+    MessageReceiver {
         /// Why.
-        source: ReadExactError<E>,
+        source: E,
+        /// The bytes of the message read before the failure.
+        completed: usize,
     },
     /// The Application Error Message is not UTF-8.
     #[snafu(display("the application error message is not UTF-8"))]

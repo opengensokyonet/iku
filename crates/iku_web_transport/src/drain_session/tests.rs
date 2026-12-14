@@ -68,17 +68,19 @@ fn header_of_another_type_is_not_a_drain_session() {
 #[test]
 fn header_with_a_value_is_not_empty() {
     for length in [1, 4, (1 << 62) - 1] {
-        assert_eq!(
-            DrainSession::from_header(header_of(0x78ae, length)),
-            Err(DrainSessionHeaderError::NotEmpty {
-                length: VarInt::new(length).unwrap()
-            })
-        );
+        let error = DrainSession::from_header(header_of(0x78ae, length)).unwrap_err();
+        let DrainSessionHeaderError::NotEmpty { source } = error else {
+            panic!("{length}: {error:?}");
+        };
+        assert_eq!(source.length(), VarInt::new(length).unwrap());
     }
+    let error = DrainSession::from_header(header_of(0x78ae, 1)).unwrap_err();
     assert_eq!(
-        DrainSession::from_header(header_of(0x78ae, 1))
-            .unwrap_err()
-            .to_string(),
+        error.to_string(),
+        "the value of a WT_DRAIN_SESSION is not empty"
+    );
+    assert_eq!(
+        core::error::Error::source(&error).unwrap().to_string(),
         "a WT_DRAIN_SESSION value of 1 bytes is not empty"
     );
 }

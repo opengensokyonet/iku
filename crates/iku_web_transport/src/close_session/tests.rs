@@ -8,7 +8,7 @@ use alloc::{
 };
 use bytes::Bytes;
 use iku_capsule::{ReadCapsuleHeaderHostExt as _, WriteCapsuleHeaderHostExt as _};
-use nitori_io::{bridge::Std, calls::ReadExactError, error::IncompleteError};
+use nitori_io::bridge::Std;
 use std::io;
 
 /// A source that gives one byte for each read, and then ends.
@@ -163,17 +163,18 @@ fn header_of_another_type_is_not_a_close_session() {
 fn header_without_room_for_the_code_is_too_short() {
     for length in 0..4 {
         let error = CloseSessionHeader::new(close_header(length)).unwrap_err();
-        assert_eq!(
-            error,
-            CloseSessionHeaderError::TooShort {
-                length: var_int(length)
-            }
-        );
+        let CloseSessionHeaderError::TooShort { source } = error else {
+            panic!("{length}: {error:?}");
+        };
+        assert_eq!(source.length(), var_int(length));
     }
+    let error = CloseSessionHeader::new(close_header(3)).unwrap_err();
     assert_eq!(
-        CloseSessionHeader::new(close_header(3))
-            .unwrap_err()
-            .to_string(),
+        error.to_string(),
+        "the value of a WT_CLOSE_SESSION is too short"
+    );
+    assert_eq!(
+        core::error::Error::source(&error).unwrap().to_string(),
         "a WT_CLOSE_SESSION value of 3 bytes cannot hold the 4 bytes of the application error code"
     );
 }
@@ -372,20 +373,27 @@ fn stream_ending_inside_the_code_is_a_code_error() {
 }
 
 #[test]
-fn stream_ending_inside_the_message_is_a_message_error() {
+fn stream_ending_inside_the_message_is_a_message_incomplete_error() {
     let error = value_error(4 + 5, &[0, 0, 0, 1, b'a', b'b']);
-    let ReadCloseSessionError::Message { source } = &error else {
+    let ReadCloseSessionError::MessageIncomplete { source } = &error else {
         panic!("{error:?}");
     };
     assert_eq!(source.completed(), 2);
-    let ReadExactError::Incomplete { source } = source else {
-        panic!("{error:?}");
-    };
-    let _: &IncompleteError = source;
+    assert_eq!(source.expected(), 5);
     assert_eq!(
         error.to_string(),
-        "could not read the application error message"
+        "the stream ended inside the application error message"
     );
+}
+
+#[test]
+fn stream_ending_at_the_start_of_the_message_is_a_message_incomplete_error() {
+    let error = value_error(4 + 1, &[0, 0, 0, 1]);
+    let ReadCloseSessionError::MessageIncomplete { source } = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(source.completed(), 0);
+    assert_eq!(source.expected(), 1);
 }
 
 #[test]
@@ -416,11 +424,18 @@ fn reading_that_fails_is_reported_with_the_count() {
     let header = CloseSessionHeader::new(close_header(4 + 3)).unwrap();
     let mut input = Std::new(FailAfter(&[0, 0, 0, 1, b'a']));
     let error = input.sync_read_close_session_unpin(header).unwrap_err();
-    let ReadCloseSessionError::Message { source } = &error else {
+    let ReadCloseSessionError::MessageReceiver { completed, .. } = &error else {
         panic!("{error:?}");
     };
-    assert!(source.host_error().is_some());
-    assert_eq!(source.completed(), 1);
+    assert_eq!(*completed, 1);
+    assert_eq!(
+        error.to_string(),
+        "could not read the application error message"
+    );
+    assert_eq!(
+        core::error::Error::source(&error).unwrap().to_string(),
+        "source failed"
+    );
 
     let mut input = Std::new(FailAfter(&[0, 0]));
     let error = input.sync_read_close_session_unpin(header).unwrap_err();

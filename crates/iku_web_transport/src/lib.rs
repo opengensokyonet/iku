@@ -68,10 +68,10 @@ pub use available_protocols::{AvailableProtocols, AvailableProtocolsError, Avail
 pub use capsule_type::WebTransportCapsuleType;
 pub use close_session::{
     ApplicationErrorMessage, ApplicationErrorMessageTooLongError, CloseSession, CloseSessionHeader,
-    CloseSessionHeaderError, ReadCloseSession, ReadCloseSessionError, ReadCloseSessionExt,
-    ReadCloseSessionHostExt, WriteCloseSessionValue, WriteCloseSessionValueError,
-    WriteCloseSessionValueExt, WriteCloseSessionValueHostExt, read_close_session,
-    write_close_session_value,
+    CloseSessionHeaderError, CloseSessionTooShortError, ReadCloseSession, ReadCloseSessionError,
+    ReadCloseSessionExt, ReadCloseSessionHostExt, WriteCloseSessionValue,
+    WriteCloseSessionValueError, WriteCloseSessionValueExt, WriteCloseSessionValueHostExt,
+    read_close_session, write_close_session_value,
 };
-pub use drain_session::{DrainSession, DrainSessionHeaderError};
+pub use drain_session::{DrainSession, DrainSessionHeaderError, DrainSessionNotEmptyError};
 pub use selected_protocol::{SelectedProtocol, SelectedProtocolError, SelectedProtocolKey};

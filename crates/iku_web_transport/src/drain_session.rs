@@ -42,9 +42,25 @@ impl DrainSession {
         }
         let length = header.length();
         if length != VarInt::ZERO {
-            return Err(DrainSessionHeaderError::NotEmpty { length });
+            return Err(DrainSessionHeaderError::NotEmpty {
+                source: DrainSessionNotEmptyError { length },
+            });
         }
         Ok(Self)
+    }
+}
+
+/// The value of a WT_DRAIN_SESSION capsule is not empty (HTTP/3 §4.7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snafu)]
+#[snafu(display("a WT_DRAIN_SESSION value of {} bytes is not empty", length.get()))]
+pub struct DrainSessionNotEmptyError {
+    length: VarInt,
+}
+
+impl DrainSessionNotEmptyError {
+    /// The length of the value, above 0.
+    pub const fn length(self) -> VarInt {
+        self.length
     }
 }
 
@@ -59,10 +75,10 @@ pub enum DrainSessionHeaderError {
         capsule_type: CapsuleType,
     },
     /// The value is not empty.
-    #[snafu(display("a WT_DRAIN_SESSION value of {} bytes is not empty", length.get()))]
+    #[snafu(display("the value of a WT_DRAIN_SESSION is not empty"))]
     NotEmpty {
-        /// The length of the value, above 0.
-        length: VarInt,
+        /// Why: the length of the value.
+        source: DrainSessionNotEmptyError,
     },
 }
 

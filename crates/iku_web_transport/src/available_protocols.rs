@@ -15,6 +15,7 @@ use snafu::{ResultExt, Snafu};
 /// A client sends the field in its CONNECT request to list the application
 /// protocols that it can use over the session, in order of preference
 /// (HTTP/3 §3.3; the HTTP/2 draft refers to the same definition).
+#[doc(alias = "WT-Available-Protocols")]
 pub struct AvailableProtocolsKey;
 
 impl FieldDefinition for AvailableProtocolsKey {
@@ -31,9 +32,10 @@ impl FieldDefinition for AvailableProtocolsKey {
 impl<D: AsBuf> ParseField<D> for AvailableProtocolsKey {
     /// Reads the lines as a structured field list of Strings.
     ///
-    /// Parameters of the members are ignored. A line is a member of the one
-    /// list that all the lines make when joined with commas, as for any
-    /// list field (RFC 9651 §4.2). The first failure is the one reported.
+    /// Parameters of the members are ignored. Each line is a part of the one
+    /// list that all the lines make when joined with commas, as for any list
+    /// field (RFC 9651 §4.2), and a line can have several members. The first
+    /// failure is the one reported.
     fn parse_field(
         values: impl Iterator<Item = FieldValue<D>>,
     ) -> Result<Option<AvailableProtocols>, AvailableProtocolsError> {
@@ -120,6 +122,7 @@ impl SetField<AvailableProtocolsKey> for FieldSection<FieldLineWithoutIndexing> 
 /// The type does not choose among the protocols, and does not check that the
 /// protocol of a response is in it: a client does that by looking in
 /// [`AvailableProtocols::protocols`].
+#[doc(alias = "WT-Available-Protocols")]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct AvailableProtocols(Vec<iku_structured_fields::String>);
 
