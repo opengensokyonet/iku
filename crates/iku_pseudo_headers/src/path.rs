@@ -9,7 +9,7 @@ use core::{future::poll_fn, mem, task::Poll};
 use iku_uri::{PathAndQuery, PathAndQueryError};
 use nitori_bytes::AsBuf;
 use nitori_call::{Direct, ReceiverAccess};
-use nitori_codec::{DecodeOn, EncodeOn, EncodedLen, KnownLen};
+use nitori_codec::{DecodeOn, EncodeOn, KnownLen};
 use nitori_io::{
     Combine, Write,
     calls::{WriteAllError, WriteAllExt as _},
@@ -94,19 +94,8 @@ where
     }
 }
 
-impl<D: AsBuf> EncodedLen for Path<D> {
-    type Length = usize;
-    type LengthError = !;
-    type Measuring<'a>
-        = core::future::Ready<Result<usize, !>>
-    where
-        Self: 'a;
-    fn encoded_len(&mut self) -> Self::Measuring<'_> {
-        core::future::ready(Ok(self.known_len()))
-    }
-}
-
 impl<D: AsBuf> KnownLen for Path<D> {
+    type Length = usize;
     fn known_len(&self) -> usize {
         match self {
             Self::Asterisk => 1,

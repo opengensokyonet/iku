@@ -6,7 +6,7 @@ use bytes::Buf;
 use core::{future::poll_fn, mem, task::Poll};
 use nitori_bytes::AsBuf;
 use nitori_call::{Direct, ReceiverAccess};
-use nitori_codec::{DecodeOn, EncodeOn, EncodedLen, KnownLen};
+use nitori_codec::{DecodeOn, EncodeOn, KnownLen};
 use nitori_io::{
     Combine, Write,
     calls::{WriteAllError, WriteAllExt as _},
@@ -127,18 +127,8 @@ pub(crate) fn encoded_authority<'a, D: AsBuf>(
 
 macro_rules! encode_component {
     ($component:ident, |$item:ident| $length:expr, |$value:ident, $sink:ident| $body:block) => {
-        impl<D: AsBuf> EncodedLen for $component<D> {
-            type Length = usize;
-            type LengthError = !;
-            type Measuring<'a>
-                = core::future::Ready<Result<usize, !>>
-            where
-                Self: 'a;
-            fn encoded_len(&mut self) -> Self::Measuring<'_> {
-                core::future::ready(Ok(self.known_len()))
-            }
-        }
         impl<D: AsBuf> KnownLen for $component<D> {
+            type Length = usize;
             fn known_len(&self) -> usize {
                 let $item = self;
                 $length

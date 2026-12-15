@@ -9,7 +9,7 @@ use bytes::Buf;
 use core::{future::poll_fn, mem, task::Poll};
 use nitori_bytes::AsBuf;
 use nitori_call::{Direct, ReceiverAccess};
-use nitori_codec::{DecodeOn, EncodeOn, EncodedLen, KnownLen};
+use nitori_codec::{DecodeOn, EncodeOn, KnownLen};
 use nitori_io::{
     Combine, Write,
     calls::{WriteAllError, WriteAllExt as _},
@@ -65,19 +65,8 @@ macro_rules! token_value {
             }
         }
 
-        impl<D: AsBuf> EncodedLen for $value<D> {
-            type Length = usize;
-            type LengthError = !;
-            type Measuring<'a>
-                = core::future::Ready<Result<usize, !>>
-            where
-                Self: 'a;
-            fn encoded_len(&mut self) -> Self::Measuring<'_> {
-                core::future::ready(Ok(self.known_len()))
-            }
-        }
-
         impl<D: AsBuf> KnownLen for $value<D> {
+            type Length = usize;
             fn known_len(&self) -> usize {
                 self.as_buf().remaining()
             }
@@ -132,19 +121,8 @@ impl<'x, S: ReceiverAccess<Family: Write<(), Report: Combine>>> EncodeOn<&'x mut
     }
 }
 
-impl EncodedLen for StatusCode {
-    type Length = usize;
-    type LengthError = !;
-    type Measuring<'a>
-        = core::future::Ready<Result<usize, !>>
-    where
-        Self: 'a;
-    fn encoded_len(&mut self) -> Self::Measuring<'_> {
-        core::future::ready(Ok(self.known_len()))
-    }
-}
-
 impl KnownLen for StatusCode {
+    type Length = usize;
     fn known_len(&self) -> usize {
         3
     }
