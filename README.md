@@ -67,7 +67,7 @@ Raw access preserves the input spelling. When encoded, schemes and hosts are low
 
 ## Development
 
-Install [rustup](https://rustup.rs/). The repository pins `nightly-2026-11-25` with rustfmt, Clippy and the `x86_64-unknown-none` target in `rust-toolchain.toml`, the toolchain that the other Open Gensokyo Network repositories use; run commands from the repository root so rustup selects this toolchain. `iku_capsule` and `iku_web_transport` use the nightly feature `impl_trait_in_assoc_type`, which crates that define `nitori_call` operations enable; the other packages use none. Packages remain unpublished (`publish = false`).
+Install [rustup](https://rustup.rs/). The repository pins `nightly-2026-11-25` with rustfmt, Clippy and the `x86_64-unknown-none` target in `rust-toolchain.toml`, the toolchain that the other Open Gensokyo Network repositories use; run commands from the repository root so rustup selects this toolchain. `iku_capsule`, `iku_web_transport`, `iku_pseudo_headers`, `iku_semantics` and `iku_uri` use the nightly feature `impl_trait_in_assoc_type`, which crates that define `nitori_call` operations or implement the `nitori_codec` traits `DecodeOn` and `EncodeOn` enable; the other packages use none. Packages remain unpublished (`publish = false`).
 
 `snafu`, `nitori_bytes`, `nitori_iter`, `nitori_hetero`, `nitori_call`, `nitori_codec`, `nitori_io` and `sakuya_var_int` (the QUIC variable-length integers that the Capsule Type and Length use, from the sakuya repository) are Git dependencies pinned to specific commits in `Cargo.toml`. Cargo fetches them automatically.
 

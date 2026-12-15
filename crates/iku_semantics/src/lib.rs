@@ -41,6 +41,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
+#![feature(impl_trait_in_assoc_type)]
 
 extern crate alloc;
 

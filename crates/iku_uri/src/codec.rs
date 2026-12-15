@@ -14,21 +14,24 @@ use nitori_io::{
 
 macro_rules! decode_component {
     ($component:ident, $error:ty, $constructor:ident) => {
-        impl<S, D> DecodeOn<S> for $component<D>
+        impl<'x, S, D> DecodeOn<&'x mut S> for $component<D>
         where
             S: ReceiverAccess<Family = Direct<D>>,
             D: AsBuf + Unpin + Default,
         {
             type Error = $error;
 
-            async fn decode_on(source: &mut S) -> Result<Self, Self::Error> {
-                let data = poll_fn(|cx| {
-                    source.poll_access(cx, |view, _| {
-                        Poll::Ready(mem::take(view.into_pin().get_pin_mut().get_mut()))
+            type DecodingOn = impl Future<Output = Result<Self, Self::Error>>;
+            fn decode_on(source: &'x mut S) -> Self::DecodingOn {
+                async move {
+                    let data = poll_fn(|cx| {
+                        source.poll_access(cx, |view, _| {
+                            Poll::Ready(mem::take(view.into_pin().get_pin_mut().get_mut()))
+                        })
                     })
-                })
-                .await;
-                Self::$constructor(data)
+                    .await;
+                    Self::$constructor(data)
+                }
             }
         }
     };
@@ -127,8 +130,12 @@ macro_rules! encode_component {
         impl<D: AsBuf> EncodedLen for $component<D> {
             type Length = usize;
             type LengthError = !;
-            async fn encoded_len(&mut self) -> Result<usize, !> {
-                Ok(self.known_len())
+            type Measuring<'a>
+                = core::future::Ready<Result<usize, !>>
+            where
+                Self: 'a;
+            fn encoded_len(&mut self) -> Self::Measuring<'_> {
+                core::future::ready(Ok(self.known_len()))
             }
         }
         impl<D: AsBuf> KnownLen for $component<D> {
@@ -137,7 +144,7 @@ macro_rules! encode_component {
                 $length
             }
         }
-        impl<S, D> EncodeOn<S> for &$component<D>
+        impl<'x, S, D> EncodeOn<&'x mut S> for &$component<D>
         where
             S: ReceiverAccess<Family: Write<(), Report: Combine>>,
             D: AsBuf,
@@ -145,20 +152,24 @@ macro_rules! encode_component {
             type Output = <S::Family as Write<()>>::Report;
             type Error = WriteAllError<<S::Family as Write<()>>::Error>;
 
-            async fn encode_on(self, $sink: &mut S) -> Result<Self::Output, Self::Error> {
-                let $value = self;
-                $body
+            type EncodingOn = impl Future<Output = Result<Self::Output, Self::Error>>;
+            fn encode_on(self, $sink: &'x mut S) -> Self::EncodingOn {
+                async move {
+                    let $value = self;
+                    $body
+                }
             }
         }
-        impl<S, D> EncodeOn<S> for $component<D>
+        impl<'x, S, D> EncodeOn<&'x mut S> for $component<D>
         where
             S: ReceiverAccess<Family: Write<(), Report: Combine>>,
             D: AsBuf,
         {
             type Output = <S::Family as Write<()>>::Report;
             type Error = WriteAllError<<S::Family as Write<()>>::Error>;
-            async fn encode_on(self, sink: &mut S) -> Result<Self::Output, Self::Error> {
-                (&self).encode_on(sink).await
+            type EncodingOn = impl Future<Output = Result<Self::Output, Self::Error>>;
+            fn encode_on(self, sink: &'x mut S) -> Self::EncodingOn {
+                async move { (&self).encode_on(sink).await }
             }
         }
     };

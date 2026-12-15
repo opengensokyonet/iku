@@ -2,6 +2,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
+#![feature(impl_trait_in_assoc_type)]
 
 use iku_semantics::{method::Method, status::StatusCode};
 use iku_uri::{Authority, Scheme};
