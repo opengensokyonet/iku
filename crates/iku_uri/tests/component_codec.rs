@@ -1,9 +1,7 @@
 use bytes::{Buf, Bytes, BytesMut};
 use iku_uri::{Authority, PathAndQuery, Scheme};
-use nitori_codec::{
-    KnownLen,
-    host::{DecodeHostExt, EncodeHostExt},
-};
+use nitori_codec::host::{DecodeHostExt, EncodeHostExt};
+use nitori_io::KnownLen;
 
 #[test]
 fn bounded_inputs_are_consumed_and_preserve_spelling() {

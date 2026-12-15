@@ -6,9 +6,9 @@ use bytes::Buf;
 use core::{future::poll_fn, mem, task::Poll};
 use nitori_bytes::AsBuf;
 use nitori_call::{Direct, ReceiverAccess};
-use nitori_codec::{DecodeOn, EncodeOn, KnownLen};
+use nitori_codec::{DecodeOn, EncodeOn};
 use nitori_io::{
-    Combine, Write,
+    Combine, KnownLen, Write,
     calls::{WriteAllError, WriteAllExt as _},
 };
 

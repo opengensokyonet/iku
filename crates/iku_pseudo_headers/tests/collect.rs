@@ -258,10 +258,8 @@ fn duplicate_composed_names_are_rejected_without_decoding_bounds() {
 #[test]
 fn path_codec_only_accepts_an_isolated_asterisk_or_a_checked_path() {
     use bytes::BytesMut;
-    use nitori_codec::{
-        KnownLen,
-        host::{DecodeHostExt, EncodeHostExt},
-    };
+    use nitori_codec::host::{DecodeHostExt, EncodeHostExt};
+    use nitori_io::KnownLen;
 
     for text in ["*", "/aB?X=%2f"] {
         let mut input = text.as_bytes();

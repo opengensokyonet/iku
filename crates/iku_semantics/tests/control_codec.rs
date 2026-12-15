@@ -1,9 +1,7 @@
 use bytes::{Buf, Bytes, BytesMut};
 use iku_semantics::{method::Method, protocol::Protocol, status::StatusCode};
-use nitori_codec::{
-    KnownLen,
-    host::{DecodeHostExt, EncodeHostExt},
-};
+use nitori_codec::host::{DecodeHostExt, EncodeHostExt};
+use nitori_io::KnownLen;
 
 #[test]
 fn decoding_a_method_keeps_the_visible_storage_and_its_case() {
