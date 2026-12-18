@@ -160,7 +160,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "nitori_bytes"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=2cfac477e6e2129ffd56d91d45a18df85ed280af#2cfac477e6e2129ffd56d91d45a18df85ed280af"
+source = "git+https://github.com/opengensokyonet/nitori?rev=5a261953b4ff3359db2c103c231d0463b9ed9578#5a261953b4ff3359db2c103c231d0463b9ed9578"
 dependencies = [
  "bytes",
  "snafu",
@@ -169,7 +169,7 @@ dependencies = [
 [[package]]
 name = "nitori_call"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=2cfac477e6e2129ffd56d91d45a18df85ed280af#2cfac477e6e2129ffd56d91d45a18df85ed280af"
+source = "git+https://github.com/opengensokyonet/nitori?rev=5a261953b4ff3359db2c103c231d0463b9ed9578#5a261953b4ff3359db2c103c231d0463b9ed9578"
 dependencies = [
  "bytes",
  "futures-core",
@@ -181,7 +181,7 @@ dependencies = [
 [[package]]
 name = "nitori_call_macros"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=2cfac477e6e2129ffd56d91d45a18df85ed280af#2cfac477e6e2129ffd56d91d45a18df85ed280af"
+source = "git+https://github.com/opengensokyonet/nitori?rev=5a261953b4ff3359db2c103c231d0463b9ed9578#5a261953b4ff3359db2c103c231d0463b9ed9578"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -191,7 +191,7 @@ dependencies = [
 [[package]]
 name = "nitori_codec"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=2cfac477e6e2129ffd56d91d45a18df85ed280af#2cfac477e6e2129ffd56d91d45a18df85ed280af"
+source = "git+https://github.com/opengensokyonet/nitori?rev=5a261953b4ff3359db2c103c231d0463b9ed9578#5a261953b4ff3359db2c103c231d0463b9ed9578"
 dependencies = [
  "bytes",
  "nitori_call",
@@ -204,12 +204,12 @@ dependencies = [
 [[package]]
 name = "nitori_hetero"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=2cfac477e6e2129ffd56d91d45a18df85ed280af#2cfac477e6e2129ffd56d91d45a18df85ed280af"
+source = "git+https://github.com/opengensokyonet/nitori?rev=5a261953b4ff3359db2c103c231d0463b9ed9578#5a261953b4ff3359db2c103c231d0463b9ed9578"
 
 [[package]]
 name = "nitori_io"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=2cfac477e6e2129ffd56d91d45a18df85ed280af#2cfac477e6e2129ffd56d91d45a18df85ed280af"
+source = "git+https://github.com/opengensokyonet/nitori?rev=5a261953b4ff3359db2c103c231d0463b9ed9578#5a261953b4ff3359db2c103c231d0463b9ed9578"
 dependencies = [
  "bytes",
  "nitori_call",
@@ -220,7 +220,7 @@ dependencies = [
 [[package]]
 name = "nitori_iter"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=2cfac477e6e2129ffd56d91d45a18df85ed280af#2cfac477e6e2129ffd56d91d45a18df85ed280af"
+source = "git+https://github.com/opengensokyonet/nitori?rev=5a261953b4ff3359db2c103c231d0463b9ed9578#5a261953b4ff3359db2c103c231d0463b9ed9578"
 
 [[package]]
 name = "pin-project-lite"
@@ -249,7 +249,7 @@ dependencies = [
 [[package]]
 name = "sakuya_var_int"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/sakuya?rev=13eee14c5cbeeae9a4177ef5cdb8a54f347a3b8e#13eee14c5cbeeae9a4177ef5cdb8a54f347a3b8e"
+source = "git+https://github.com/opengensokyonet/sakuya?rev=a3f817d7b67e3bb70020f02af8e0499f468f50b2#a3f817d7b67e3bb70020f02af8e0499f468f50b2"
 dependencies = [
  "bytes",
  "nitori_call",
