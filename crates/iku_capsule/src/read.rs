@@ -5,15 +5,16 @@ use bytes::Buf;
 use core::num::NonZeroUsize;
 use nitori_call::{ReceiverAccess, call};
 use nitori_codec::Decode as _;
-use nitori_io::{adapters::ReadLimit, prelude::*};
+use nitori_io::{Combine, Value, adapters::ReadLimit, prelude::*};
 use sakuya_var_int::{VarInt, VarIntField, stream::ReadVarIntError};
 use snafu::{ResultExt, Snafu};
 
 /// Reads the header of the next capsule: `None` when the stream ends before
 /// it, between two capsules.
 ///
-/// The header keeps the widths of the encodings it was read from. It reads
-/// from streams without metadata. The value follows. Wrap the stream with
+/// The header keeps the widths of the encodings it was read from. Each field
+/// combines the metadata of its own bytes in order. The value follows.
+/// Wrap the stream with
 /// [`CapsuleHeader::value_limit`] to read up to the end of the value, or
 /// drop the value with [`skip_capsule_value`].
 ///
@@ -21,20 +22,26 @@ use snafu::{ResultExt, Snafu};
 /// recipient treats as a malformed or incomplete message (RFC 9297 §3.3);
 /// the error then holds [`nitori_io::error::IncompleteError`].
 #[call(sync)]
-pub async fn read_capsule_header<F: Read<Metadata = ()>, A: ReceiverAccess<Family = F>>(
+pub async fn read_capsule_header<F: Read<Metadata: Combine>, A: ReceiverAccess<Family = F>>(
     io: &mut A,
-) -> Result<Option<CapsuleHeader>, ReadCapsuleHeaderError<F::Error>> {
-    let capsule_type = match io.decode::<VarIntField<CapsuleType>>().await {
+) -> Result<Option<CapsuleHeader<F::Metadata>>, ReadCapsuleHeaderError<F::Error>> {
+    let capsule_type = match io
+        .decode::<Value<VarIntField<CapsuleType>, F::Metadata>>()
+        .await
+    {
         Ok(capsule_type) => capsule_type,
         // The stream ended before the first byte of the header.
         Err(error) if error.is_incomplete() && error.completed() == 0 => return Ok(None),
         Err(source) => return Err(ReadCapsuleHeaderError::Type { source }),
     };
     let length = io
-        .decode::<VarIntField<VarInt>>()
+        .decode::<Value<VarIntField<VarInt>, F::Metadata>>()
         .await
         .context(LengthSnafu)?;
-    Ok(Some(CapsuleHeader::with_widths(capsule_type, length)))
+    Ok(Some(CapsuleHeader {
+        capsule_type,
+        length,
+    }))
 }
 
 /// The header of a capsule could not be read (RFC 9297 §3.2).
@@ -57,7 +64,7 @@ pub enum ReadCapsuleHeaderError<E> {
     },
 }
 
-impl CapsuleHeader {
+impl<M> CapsuleHeader<M> {
     /// Wraps `io` with the capsule value's length as its read quota.
     /// `header.value_limit(&mut *io)` borrows the stream and stops reads at
     /// the end of the value, before the next capsule.
@@ -69,7 +76,7 @@ impl CapsuleHeader {
     /// malformed capsule (RFC 9297 §3.3); only a capsule that is dropped
     /// whole, such as one of an unknown type, has its rest skipped with
     /// [`skip_capsule_value`].
-    pub fn value_limit<IO>(self, io: IO) -> ReadLimit<IO, u64> {
+    pub fn value_limit<IO>(&self, io: IO) -> ReadLimit<IO, u64> {
         ReadLimit::new(io, self.length().get())
     }
 }

@@ -26,7 +26,8 @@ impl DrainSession {
         )
     }
 
-    /// The capsule that `header` is the header of.
+    /// The capsule that `header` is the header of. Pass
+    /// [`CapsuleHeader::without_metadata`] to keep the received header.
     ///
     /// # Errors
     ///

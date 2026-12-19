@@ -1,6 +1,7 @@
 //! Capsule types and headers (RFC 9297 §3.2).
 
 use core::fmt;
+use nitori_io::Value;
 use sakuya_var_int::{VarInt, VarIntField};
 
 /// The type of a capsule: a variable-length integer (RFC 9297 §3.2).
@@ -47,21 +48,23 @@ impl fmt::Display for CapsuleType {
 /// writes them, so an intermediary forwards the header unmodified (§3.2).
 /// [`CapsuleHeader::new`] takes the shortest widths, and
 /// [`CapsuleHeader::with_widths`] the widths of its fields. Equality compares the
-/// widths too.
+/// widths and field metadata too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct CapsuleHeader {
-    capsule_type: VarIntField<CapsuleType>,
-    length: VarIntField<VarInt>,
+pub struct CapsuleHeader<M = ()> {
+    /// Capsule Type with its read metadata or write options.
+    pub capsule_type: Value<VarIntField<CapsuleType>, M>,
+    /// Capsule Length with its read metadata or write options.
+    pub length: Value<VarIntField<VarInt>, M>,
 }
 
 impl CapsuleHeader {
     /// The header of a capsule of `capsule_type` whose value is `length`
     /// bytes, both in their shortest encodings.
     pub fn new(capsule_type: CapsuleType, length: VarInt) -> Self {
-        Self {
-            capsule_type: VarIntField::shortest(capsule_type),
-            length: VarIntField::shortest(length),
-        }
+        Self::with_widths(
+            VarIntField::shortest(capsule_type),
+            VarIntField::shortest(length),
+        )
     }
 
     /// The header with the type and the length in the widths that their
@@ -71,29 +74,42 @@ impl CapsuleHeader {
         length: VarIntField<VarInt>,
     ) -> Self {
         Self {
-            capsule_type,
-            length,
+            capsule_type: Value {
+                value: capsule_type,
+                metadata: (),
+            },
+            length: Value {
+                value: length,
+                metadata: (),
+            },
         }
+    }
+}
+
+impl<M> CapsuleHeader<M> {
+    /// Copies both fields with their original widths, leaving their metadata here.
+    pub const fn without_metadata(&self) -> CapsuleHeader {
+        CapsuleHeader::with_widths(self.capsule_type_field(), self.length_field())
     }
 
     /// The type.
-    pub const fn capsule_type(self) -> CapsuleType {
-        self.capsule_type.get()
+    pub const fn capsule_type(&self) -> CapsuleType {
+        self.capsule_type.value.get()
     }
 
     /// The length of the value in bytes.
-    pub const fn length(self) -> VarInt {
-        self.length.get()
+    pub const fn length(&self) -> VarInt {
+        self.length.value.get()
     }
 
     /// The type with the width of its encoding.
-    pub const fn capsule_type_field(self) -> VarIntField<CapsuleType> {
-        self.capsule_type
+    pub const fn capsule_type_field(&self) -> VarIntField<CapsuleType> {
+        self.capsule_type.value
     }
 
     /// The length with the width of its encoding.
-    pub const fn length_field(self) -> VarIntField<VarInt> {
-        self.length
+    pub const fn length_field(&self) -> VarIntField<VarInt> {
+        self.length.value
     }
 }
 

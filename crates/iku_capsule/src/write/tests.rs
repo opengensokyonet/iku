@@ -188,3 +188,17 @@ fn round_trip_keeps_non_shortest_encodings() {
     }
     assert!(input.is_empty());
 }
+
+#[test]
+fn write_zero_inside_length_counts_the_full_type_width() {
+    let header = wide((5, VarIntWidth::Eight), (3, VarIntWidth::Two));
+    let mut storage = [0u8; 9];
+    let error = storage
+        .as_mut_slice()
+        .sync_write_capsule_header_unpin(header)
+        .unwrap_err();
+    assert!(
+        matches!(error.write_error(), WriteAllError::WriteZero {source} if source.completed == 9)
+    );
+    assert_eq!(storage, [0xc0, 0, 0, 0, 0, 0, 0, 5, 0x40]);
+}

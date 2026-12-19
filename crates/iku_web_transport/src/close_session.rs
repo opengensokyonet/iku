@@ -4,6 +4,7 @@
 use crate::capsule_type::WebTransportCapsuleType;
 use alloc::string::String;
 use iku_capsule::{CapsuleHeader, CapsuleType};
+use nitori_io::Value;
 use sakuya_var_int::VarInt;
 use snafu::Snafu;
 
@@ -116,12 +117,12 @@ impl CloseSessionTooShortError {
 /// that header, checked before the value is read: [`read_close_session`]
 /// takes it, so it never reads more than the limit allows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct CloseSessionHeader {
-    header: CapsuleHeader,
+pub struct CloseSessionHeader<M = ()> {
+    header: CapsuleHeader<M>,
     message_len: usize,
 }
 
-impl CloseSessionHeader {
+impl<M> CloseSessionHeader<M> {
     /// Checks that `header` is the header of a WT_CLOSE_SESSION capsule whose
     /// value can be one.
     ///
@@ -131,7 +132,7 @@ impl CloseSessionHeader {
     /// in the order of its variants. A receiver treats the capsule as
     /// malformed (RFC 9297 §3.3), and for a message that is too long resets
     /// the stream with H3_MESSAGE_ERROR (HTTP/3 §6).
-    pub fn new(header: CapsuleHeader) -> Result<Self, CloseSessionHeaderError> {
+    pub fn new(header: CapsuleHeader<M>) -> Result<Self, CloseSessionHeaderError> {
         let capsule_type = header.capsule_type();
         if WebTransportCapsuleType::from_capsule_type(capsule_type)
             != Some(WebTransportCapsuleType::CloseSession)
@@ -161,13 +162,22 @@ impl CloseSessionHeader {
     }
 
     /// The capsule header, as it was given.
-    pub const fn capsule_header(self) -> CapsuleHeader {
+    pub const fn capsule_header(self) -> CapsuleHeader<M> {
         self.header
+    }
+
+    /// Copies the checked header with the same widths and message length.
+    /// Pass this copy to [`read_close_session`] to keep the original metadata.
+    pub const fn without_metadata(&self) -> CloseSessionHeader {
+        CloseSessionHeader {
+            header: self.header.without_metadata(),
+            message_len: self.message_len,
+        }
     }
 
     /// The length of the Application Error Message in bytes: the length of
     /// the value less the code. At most [`ApplicationErrorMessage::MAX_LEN`].
-    pub const fn message_len(self) -> usize {
+    pub const fn message_len(&self) -> usize {
         self.message_len
     }
 }
@@ -203,9 +213,11 @@ pub enum CloseSessionHeaderError {
 /// is the same as one with code 0 and an empty message (§6); the receiver
 /// makes that equivalence, not this type.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct CloseSession {
-    application_error_code: u32,
-    application_error_message: ApplicationErrorMessage,
+pub struct CloseSession<M = ()> {
+    /// Application Error Code with its read metadata or write options.
+    pub application_error_code: Value<u32, M>,
+    /// Application Error Message with its read metadata or write options.
+    pub application_error_message: Value<ApplicationErrorMessage, M>,
 }
 
 impl CloseSession {
@@ -215,32 +227,41 @@ impl CloseSession {
         application_error_message: ApplicationErrorMessage,
     ) -> Self {
         Self {
-            application_error_code,
-            application_error_message,
+            application_error_code: Value {
+                value: application_error_code,
+                metadata: (),
+            },
+            application_error_message: Value {
+                value: application_error_message,
+                metadata: (),
+            },
         }
     }
+}
 
+impl<M> CloseSession<M> {
     /// The Application Error Code, 32 bits.
     pub const fn application_error_code(&self) -> u32 {
-        self.application_error_code
+        self.application_error_code.value
     }
 
     /// The Application Error Message.
     pub const fn application_error_message(&self) -> &ApplicationErrorMessage {
-        &self.application_error_message
+        &self.application_error_message.value
     }
 
     /// The Application Error Message.
     pub fn into_application_error_message(self) -> ApplicationErrorMessage {
-        self.application_error_message
+        self.application_error_message.value
     }
 
     /// The header of the capsule that carries this value, with the type and
     /// the length in their shortest encodings; the length is the value's
     /// length, so a caller writes the header, then the value with
-    /// [`write_close_session_value`].
+    /// [`write_close_session_value`]. This new header has unit metadata.
+    /// Keep the received header to preserve its widths and metadata.
     pub fn header(&self) -> CloseSessionHeader {
-        let message_len = self.application_error_message.len();
+        let message_len = self.application_error_message().len();
         // Invariant: a message is at most `ApplicationErrorMessage::MAX_LEN`
         // bytes, so the value is at most 1028 bytes.
         let length =

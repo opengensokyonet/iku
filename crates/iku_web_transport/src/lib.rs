@@ -54,6 +54,9 @@
 #![no_std]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
+// CloseSessionHeader::capsule_header moves the complete header, including
+// non-Copy metadata, out of a checked header in const contexts.
+#![feature(const_precise_live_drops)]
 #![feature(impl_trait_in_assoc_type)]
 
 extern crate alloc;

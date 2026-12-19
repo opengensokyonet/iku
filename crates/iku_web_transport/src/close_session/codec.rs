@@ -5,7 +5,8 @@ use alloc::{string::String, vec::Vec};
 use core::str::Utf8Error;
 use nitori_call::{ReceiverAccess, call};
 use nitori_io::{
-    Combine,
+    Combine, Value,
+    adapters::{MapOptions, MappedOptions},
     calls::{ReadBeError, ReadExactError, WriteAllError, WriteBeError},
     error::IncompleteError,
     prelude::*,
@@ -19,7 +20,9 @@ use snafu::{IntoError, ResultExt, Snafu};
 /// The stream is at the start of the value, after the capsule header that
 /// [`iku_capsule::read_capsule_header`] read. The operation reads exactly the
 /// value, `4 + header.message_len()` bytes, and not into the next capsule,
-/// and holds only the message. It reads from streams without metadata.
+/// combining metadata separately for the code and the message. An empty
+/// message has the identity metadata. To retain the header's metadata, pass
+/// [`CloseSessionHeader::without_metadata`] as the checked header.
 ///
 /// # Errors
 ///
@@ -33,19 +36,18 @@ use snafu::{IntoError, ResultExt, Snafu};
 /// bytes that it takes from the stream itself, for example by reading through
 /// a [`ReadLimit`](nitori_io::adapters::ReadLimit), to know where.
 #[call(sync)]
-pub async fn read_close_session<F: Read<Metadata = ()>, A: ReceiverAccess<Family = F>>(
+pub async fn read_close_session<F: Read<Metadata: Combine>, A: ReceiverAccess<Family = F>>(
     io: &mut A,
     header: CloseSessionHeader,
-) -> Result<CloseSession, ReadCloseSessionError<F::Error>> {
+) -> Result<CloseSession<F::Metadata>, ReadCloseSessionError<F::Error>> {
     let application_error_code = io
         .read_be::<u32>()
         .await
-        .context(read_close_session_error::CodeSnafu)?
-        .value;
+        .context(read_close_session_error::CodeSnafu)?;
     let message_len = header.message_len();
     let mut bytes = Vec::with_capacity(message_len);
-    match io.read_exact(&mut bytes, message_len).await {
-        Ok(()) => {}
+    let metadata = match io.read_exact(&mut bytes, message_len).await {
+        Ok(metadata) => metadata,
         // invariant: `read_exact` fails this way only when the destination has
         // less room than `message_len`, and a `Vec` can always take more.
         Err(ReadExactError::InsufficientCapacity { .. }) => {
@@ -59,14 +61,17 @@ pub async fn read_close_session<F: Read<Metadata = ()>, A: ReceiverAccess<Family
                 read_close_session_error::MessageReceiverSnafu { completed }.into_error(source)
             );
         }
-    }
+    };
     let text = String::from_utf8(bytes)
         .map_err(|error| error.utf8_error())
         .context(read_close_session_error::MessageNotUtf8Snafu)?;
     Ok(CloseSession {
         application_error_code,
         // The header checked the length, and the text is that many bytes.
-        application_error_message: ApplicationErrorMessage(text),
+        application_error_message: Value {
+            value: ApplicationErrorMessage(text),
+            metadata,
+        },
     })
 }
 
@@ -103,9 +108,20 @@ pub enum ReadCloseSessionError<E> {
     },
 }
 
+struct BorrowedOptions<'a, O>(&'a O);
+
+impl<O> MapOptions<()> for BorrowedOptions<'_, O> {
+    type Options = O;
+
+    fn map_options<'a>(&'a mut self, _: &'a ()) -> &'a O {
+        self.0
+    }
+}
+
 /// Writes the value of a WT_CLOSE_SESSION capsule (HTTP/3 §6): the 32-bit
 /// Application Error Code, then the Application Error Message. Returns the
-/// sink's merged report of the bytes written.
+/// sink's merged report of the bytes written. Each field lends its own
+/// write options for all writes of that field.
 ///
 /// The header comes first, as written by [`iku_capsule::write_capsule_header`]
 /// for [`CloseSession::header`], whose length is this value's length.
@@ -116,26 +132,33 @@ pub enum ReadCloseSessionError<E> {
 /// are not taken back.
 #[call(sync)]
 pub async fn write_close_session_value<
-    F: Write<(), Report: Combine>,
+    F: Write<O, Report: Combine>,
     A: ReceiverAccess<Family = F>,
+    O,
 >(
     io: &mut A,
-    close_session: &CloseSession,
+    close_session: &CloseSession<O>,
 ) -> Result<F::Report, WriteCloseSessionValueError<F::Error>> {
-    let code = io
-        .write_be(close_session.application_error_code(), ())
-        .await
-        .context(write_close_session_value_error::CodeSnafu)?;
-    let message = io
-        .write_all(
-            close_session
-                .application_error_message()
-                .as_str()
-                .as_bytes(),
-            (),
-        )
-        .await
-        .context(write_close_session_value_error::MessageSnafu)?;
+    let code = MappedOptions::new(
+        &mut *io,
+        BorrowedOptions(&close_session.application_error_code.metadata),
+    )
+    .write_be(close_session.application_error_code(), ())
+    .await
+    .context(write_close_session_value_error::CodeSnafu)?;
+    let message = MappedOptions::new(
+        io,
+        BorrowedOptions(&close_session.application_error_message.metadata),
+    )
+    .write_all(
+        close_session
+            .application_error_message()
+            .as_str()
+            .as_bytes(),
+        (),
+    )
+    .await
+    .context(write_close_session_value_error::MessageSnafu)?;
     Ok(code.combine(message))
 }
 
