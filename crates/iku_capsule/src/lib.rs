@@ -21,6 +21,39 @@
 //! [`uses_capsule_protocol`], [`response_uses_capsule_protocol`] and
 //! [`check_capsule_message_fields`].
 //!
+//! # Keeping field metadata when forwarding a header
+//!
+//! [`read_capsule_header`] combines the metadata of the bytes of each
+//! field separately. On output, [`write_capsule_header`] takes each field's
+//! metadata as its write options. If the sink takes unit options, use
+//! [`CapsuleHeader::without_metadata`] to keep both original widths while
+//! leaving the read metadata with the caller.
+//!
+//! For example, suppose the source marked each field with its byte range.
+//! Here the DATAGRAM type uses two bytes and the length uses one.
+//!
+//! ```
+//! use iku_capsule::{CapsuleHeader, CapsuleType, WriteCapsuleHeaderHostExt};
+//! use nitori_io::Value;
+//! use sakuya_var_int::{VarInt, VarIntField, VarIntWidth};
+//!
+//! let header = CapsuleHeader {
+//!     capsule_type: Value {
+//!         value: VarIntField::new(CapsuleType::DATAGRAM, VarIntWidth::Two).unwrap(),
+//!         metadata: 0usize..2,
+//!     },
+//!     length: Value {
+//!         value: VarIntField::shortest(VarInt::from_u32(3)),
+//!         metadata: 2..3,
+//!     },
+//! };
+//! let mut out = Vec::new();
+//! out.sync_write_capsule_header_unpin(header.without_metadata()).unwrap();
+//! assert_eq!(out, [0x40, 0, 3]);
+//! assert_eq!(header.capsule_type.metadata, 0..2);
+//! assert_eq!(header.length.metadata, 2..3);
+//! ```
+//!
 //! The package does not use the standard library; it needs `alloc`.
 //!
 //! [RFC 9297]: https://www.rfc-editor.org/rfc/rfc9297.html

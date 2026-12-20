@@ -28,6 +28,42 @@
 //! [`iku_capsule::read_capsule_header`], and its value is read by the one that
 //! knows it or dropped with [`iku_capsule::skip_capsule_value`].
 //!
+//! ## Reading a close and retaining its header
+//!
+//! [`CloseSessionHeader::without_metadata`] gives the value reader the
+//! checked lengths and widths without moving or cloning the original
+//! header's metadata. The application error code and the UTF-8 message
+//! receive metadata from their own bytes. To reproduce the received
+//! encoding, keep the original header. [`CloseSession::header`] builds
+//! a fresh one using the shortest widths.
+//!
+//! ```
+//! use iku_capsule::{ReadCapsuleHeaderHostExt, WriteCapsuleHeaderHostExt};
+//! use iku_web_transport::{
+//!     CloseSessionHeader, ReadCloseSessionHostExt, WriteCloseSessionValueHostExt,
+//! };
+//! use sakuya_var_int::VarIntWidth;
+//!
+//! // A two-byte encoding of length 6, a four-byte code and the message "ok".
+//! let wire: &[u8] = &[0x68, 0x43, 0x40, 6, 0, 0, 0, 7, b'o', b'k'];
+//! let mut input = wire;
+//! let header = input.sync_read_capsule_header_unpin().unwrap().unwrap();
+//! let checked = CloseSessionHeader::new(header).unwrap();
+//! let close = input.sync_read_close_session_unpin(checked.without_metadata()).unwrap();
+//! assert_eq!(close.application_error_code(), 7);
+//! assert_eq!(close.application_error_message().as_str(), "ok");
+//! assert!(input.is_empty());
+//!
+//! let original = checked.capsule_header();
+//! let fresh = close.header().capsule_header();
+//! assert_eq!(original.length_field().width(), VarIntWidth::Two);
+//! assert_eq!(fresh.length_field().width(), VarIntWidth::One);
+//! let mut out = Vec::new();
+//! out.sync_write_capsule_header_unpin(original).unwrap();
+//! out.sync_write_close_session_value_unpin(&close).unwrap();
+//! assert_eq!(out, wire);
+//! ```
+//!
 //! # Fields
 //!
 //! [`AvailableProtocolsKey`] (WT-Available-Protocols, a list that the client
