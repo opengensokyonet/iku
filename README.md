@@ -65,9 +65,17 @@ The built-in decoders take the value from a direct in-memory receiver and replac
 
 Raw access preserves the input spelling. When encoded, schemes and hosts are lowercase and ports use decimal digits without leading zeros. Method, path, query and protocol spelling are preserved. Comparisons and hashing ignore ASCII case in the scheme, host and protocol name. The protocol version is case-sensitive. Use `Authority::eq_normalized` to account for default ports, IP addresses and percent-encoded unreserved characters.
 
+## Capsule metadata
+
+On success, `read_capsule_header` yields `Some(header)` at the start of a capsule or `None` if the stream ends between capsules. In `CapsuleHeader<M>`, the `capsule_type` and `length` fields each retain their original encoding width and the metadata of their own bytes.
+
+For WT_CLOSE_SESSION, use `CloseSessionHeader::new(header)` to check the type and length. On success, keep the checked header as `checked` and pass `checked.without_metadata()` to `read_close_session`. This keeps the original metadata in `checked` and passes on both encoding widths and the checked message length. In the returned `CloseSession<M>`, the application error code and the UTF-8 message each carry their own metadata.
+
+On output, `write_capsule_header` takes the header by value and `write_close_session_value` borrows the close value. The metadata field of each `Value` supplies the write options for just that field. The [capsule tests](crates/iku_web_transport/tests/capsule_metadata.rs) trace the byte positions and options through both operations.
+
 ## Development
 
-Install [rustup](https://rustup.rs/). The repository pins `nightly-2026-11-25` with rustfmt, Clippy and the `x86_64-unknown-none` target in `rust-toolchain.toml`, the toolchain that the other Open Gensokyo Network repositories use; run commands from the repository root so rustup selects this toolchain. `iku_capsule`, `iku_web_transport`, `iku_pseudo_headers`, `iku_semantics` and `iku_uri` use the nightly feature `impl_trait_in_assoc_type`, which crates that define `nitori_call` operations or implement the `nitori_codec` traits `DecodeOn` and `EncodeOn` enable; the other packages use none. Packages remain unpublished (`publish = false`).
+Install [rustup](https://rustup.rs/). The repository pins `nightly-2026-11-25` with rustfmt, Clippy and the `x86_64-unknown-none` target in `rust-toolchain.toml`, the toolchain that the other Open Gensokyo Network repositories use; run commands from the repository root so rustup selects this toolchain. `iku_capsule`, `iku_web_transport`, `iku_pseudo_headers`, `iku_semantics` and `iku_uri` use the nightly feature `impl_trait_in_assoc_type`, which crates that define `nitori_call` operations or implement the `nitori_codec` traits `DecodeOn` and `EncodeOn` enable. `iku_web_transport` also uses `const_precise_live_drops` so that `CloseSessionHeader::capsule_header` can move the header and its metadata out of the checked value in a const context. Packages remain unpublished (`publish = false`).
 
 `snafu`, `nitori_bytes`, `nitori_iter`, `nitori_hetero`, `nitori_call`, `nitori_codec`, `nitori_io` and `sakuya_var_int` (the QUIC variable-length integers that the Capsule Type and Length use, from the sakuya repository) are Git dependencies pinned to specific commits in `Cargo.toml`. Cargo fetches them automatically.
 
