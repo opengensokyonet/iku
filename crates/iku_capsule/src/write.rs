@@ -21,6 +21,20 @@ pub async fn write_capsule_header<
     io: &mut A,
     header: CapsuleHeader<O>,
 ) -> Result<F::Report, WriteCapsuleHeaderError<F::Error>> {
+    encode_header(io, header).await
+}
+
+/// The single header encoder used both by the header call and by
+/// `EncodeOn` for headers with an application-chosen type representation.
+pub(crate) async fn encode_header<
+    F: Write<O, Report: Combine>,
+    A: ReceiverAccess<Family = F>,
+    O,
+    T: Copy + Into<VarInt> + TryFrom<VarInt>,
+>(
+    io: &mut A,
+    header: CapsuleHeader<O, T>,
+) -> Result<F::Report, WriteCapsuleHeaderError<F::Error>> {
     let mut bytes = [0u8; 2 * VarInt::MAX_ENCODED_LEN];
     let capacity = bytes.len();
     let mut rest = &mut bytes[..];

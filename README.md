@@ -65,7 +65,15 @@ The built-in decoders take the value from a direct in-memory receiver and replac
 
 Raw access preserves the input spelling. When encoded, schemes and hosts are lowercase and ports use decimal digits without leading zeros. Method, path, query and protocol spelling are preserved. Comparisons and hashing ignore ASCII case in the scheme, host and protocol name. The protocol version is case-sensitive. Use `Authority::eq_normalized` to account for default ports, IP addresses and percent-encoded unreserved characters.
 
-## Capsule metadata
+## Reading and writing capsules
+
+A [`Capsule<T, P, M>`](crates/iku_capsule/src/capsule.rs) carries its header and a payload. Use `CapsuleType` for the raw type or choose a protocol enum that converts to and from the same `VarInt`. The type can change representation without touching the payload. A failed `try_into_type` returns the original capsule.
+
+Decode a complete payload by selecting its type, or use `CapsulePayload` to keep the source and read the value in steps. An early end with bytes remaining means the capsule was truncated. Only a fully consumed payload returns its source through `into_source`. The [reading examples](crates/iku_capsule/tests/capsule.rs) also forward the original bytes to another stream.
+
+`Capsule::new` uses a known payload length. `Capsule::new_async` queries the exact remaining length. Both choose the shortest encodings. Encoding a received capsule keeps its original header widths, limits output to the declared payload length and checks for a short write. The [output examples](crates/iku_capsule/tests/encoding.rs) show how ordinary writes and buffer loans share the byte budget.
+
+### Capsule metadata
 
 On success, `read_capsule_header` yields `Some(header)` at the start of a capsule or `None` if the stream ends between capsules. In `CapsuleHeader<M>`, the `capsule_type` and `length` fields each retain their original encoding width and the metadata of their own bytes.
 

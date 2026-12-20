@@ -6,6 +6,9 @@
 //! HTTP/1.1. Capsules are read and written as `nitori_call` operations on a
 //! `nitori_io` byte stream, so each HTTP version lends its own stream:
 //!
+//! - [`Capsule`] decodes a whole value of a chosen type, or keeps the source
+//!   in a [`CapsulePayload`] for a caller that reads the value in steps.
+//!   Encoding limits the payload to its declared length.
 //! - [`read_capsule_header`] reads a [`CapsuleHeader`] ([`CapsuleType`] and
 //!   length, with the widths of their encodings), or ends at the end of the
 //!   stream;
@@ -20,6 +23,30 @@
 //! protocol is in use and the ones that it forbids are in
 //! [`uses_capsule_protocol`], [`response_uses_capsule_protocol`] and
 //! [`check_capsule_message_fields`].
+//!
+//! # Reading and forwarding a complete capsule
+//!
+//! The type and length below are both wider than necessary. A whole-value
+//! decoder receives just the two payload bytes, leaving the next header
+//! alone. A newly constructed capsule would use the shortest widths.
+//!
+//! ```
+//! use iku_capsule::{Capsule, CapsuleType};
+//! use nitori_codec::prelude::*;
+//!
+//! let wire: &[u8] = &[0x40, 5, 0x40, 2, 8, 9, 6, 0];
+//! let mut input = wire;
+//! let capsule = input.sync_decode_unpin::<Capsule<CapsuleType, [u8; 2]>>().unwrap();
+//! assert_eq!(capsule.payload, [8, 9]);
+//! assert_eq!(input, &[6, 0]);
+//! let mut forwarded = Vec::new();
+//! forwarded.sync_encode_unpin(capsule).unwrap();
+//! assert_eq!(forwarded, &wire[..6]);
+//! let mut shortest = Vec::new();
+//! let fresh = Capsule::new(capsule.header.capsule_type(), capsule.payload).unwrap();
+//! shortest.sync_encode_unpin(fresh).unwrap();
+//! assert_eq!(shortest, [5, 2, 8, 9]);
+//! ```
 //!
 //! # Keeping field metadata when forwarding a header
 //!
@@ -64,6 +91,7 @@
 
 extern crate alloc;
 
+mod capsule;
 mod capsule_type;
 mod fields;
 // `#[call]` generates an operation struct, its fields and extension traits
@@ -73,6 +101,11 @@ mod read;
 #[allow(missing_docs)]
 mod write;
 
+pub use capsule::{
+    Capsule, CapsuleOutput, CapsulePayload, CapsulePayloadSink, CapsuleSink, CapsuleSinkView,
+    CapsuleTypeError, ChangeCapsuleTypeError, DecodeCapsuleError, DecodeWholeCapsuleError,
+    EncodeCapsuleError, NewCapsuleError, ShortCapsulePayloadError,
+};
 pub use capsule_type::{CapsuleHeader, CapsuleType};
 pub use fields::{
     CapsuleMessageFieldError, CapsuleProtocolStatusError, capsule_protocol_field_name,

@@ -64,7 +64,7 @@ pub enum ReadCapsuleHeaderError<E> {
     },
 }
 
-impl<M> CapsuleHeader<M> {
+impl<M, T> CapsuleHeader<M, T> {
     /// Wraps `io` with the capsule value's length as its read quota.
     /// `header.value_limit(&mut *io)` borrows the stream and stops reads at
     /// the end of the value, before the next capsule.
