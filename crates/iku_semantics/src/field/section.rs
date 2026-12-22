@@ -10,7 +10,13 @@ use snafu::Snafu;
 ///
 /// The lines keep the order they were received or appended in, and a name can
 /// appear on several lines: the order of lines with the same name is
-/// significant, and an intermediary forwards them as they are (§5.3).
+/// significant, and an intermediary does not change it when it forwards them
+/// (§5.3). Some fields need more than that before they are forwarded: see
+/// [`ContentLength::from_fields`] for repeated lengths and
+/// [`connection`](crate::connection) for the connection-specific fields.
+///
+/// [`ContentLength::from_fields`]: crate::content_length::ContentLength::from_fields
+///
 /// Looking a name up goes through the lines in order. When a typed setter
 /// replaces a field, its new lines occupy the first old occurrence's
 /// position as a group. A previously absent field goes at the end.

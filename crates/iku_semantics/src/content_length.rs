@@ -116,6 +116,33 @@ impl ContentLength {
     /// members of the list are ignored, as in any list (§5.6.1). The members
     /// are compared as numbers, so `42, 042` is 42.
     ///
+    /// The lines of `fields` stay as they were received. An application that
+    /// forwards the message replaces them with the length read, unless they
+    /// are one line with one number already: a sender must not forward a
+    /// value that is not `1*DIGIT` (§8.6), and must not generate several lines
+    /// of this field (§5.3).
+    ///
+    /// ```
+    /// use iku_semantics::{
+    ///     content_length::{ContentLength, ContentLengthKey},
+    ///     field::{FieldIndexing, FieldLine, FieldName, FieldSection, FieldValue, SetField},
+    /// };
+    ///
+    /// let mut fields: FieldSection = FieldSection::new();
+    /// fields.append(FieldLine {
+    ///     name: FieldName::CONTENT_LENGTH,
+    ///     value: FieldValue::from_static("42, 42")?,
+    ///     indexing: FieldIndexing::Allow,
+    /// });
+    /// let length = ContentLength::from_fields(&fields)?.expect("a length was received");
+    /// assert_eq!(length.get(), 42);
+    ///
+    /// let Ok(()) = fields.set_field(ContentLengthKey, length);
+    /// let forwarded: Vec<_> = fields.iter().map(|line| line.value.as_bytes()).collect();
+    /// assert_eq!(forwarded, [b"42"]);
+    /// # Ok::<(), Box<dyn core::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// [`ContentLengthError`] for the first rule that the lines break, going
