@@ -92,17 +92,10 @@ Install [rustup](https://rustup.rs/). The repository pins `nightly-2026-11-25` w
 From the repository root:
 
 ```sh
-cargo fmt --all --check
-for package in crates/*/; do cargo clippy --locked -p "$(basename "$package")" --all-targets -- -D warnings; done
-cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-cargo test --locked --workspace --all-targets
-cargo test --locked --workspace --all-targets --all-features
-cargo test --locked --workspace --doc
-RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps
-for package in iku_semantics iku_semantics_extended_connect iku_pseudo_headers iku_pseudo_headers_extended_connect iku_structured_fields iku_capsule iku_web_transport; do cargo build --locked -p "$package" --target x86_64-unknown-none; done
+scripts/check.sh
 ```
 
-The last command checks that the packages, and with them `iku_uri`, build without the standard library.
+It checks that the Git dependencies are locked at the sources `Cargo.toml` declares (it needs Python 3), formatting, Clippy on each package with default features and on the workspace with all features, the tests with default and all features, the doctests, the documentation with warnings denied, and a build on `x86_64-unknown-none` of every package whose `lib.rs` declares `no_std`. It runs every item even after a failure and exits 1 at the end if any failed. Cargo reads the usual environment variables, for example `CARGO_NET_OFFLINE=true`, `CARGO_BUILD_JOBS`, `RUST_TEST_THREADS` and `CARGO_TARGET_DIR`.
 
 For development against local checkouts of SNAFU, nitori or sakuya, an ignored `.cargo/config.toml` may patch their Git sources to local paths under `[patch."https://github.com/opengensokyonet/snafu"]`, `[patch."https://github.com/opengensokyonet/nitori"]` and `[patch."https://github.com/opengensokyonet/sakuya"]`. Keep that configuration and the resulting lockfile changes out of commits; the committed lockfile records the public sources.
 
