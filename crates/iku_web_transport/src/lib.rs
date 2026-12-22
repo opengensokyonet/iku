@@ -35,7 +35,11 @@
 //! header's metadata. The application error code and the UTF-8 message
 //! receive metadata from their own bytes. To reproduce the received
 //! encoding, keep the original header. [`CloseSession::header`] builds
-//! a fresh one using the shortest widths.
+//! a fresh one using the shortest widths. On output,
+//! [`write_close_session_value`] borrows the close value, and the metadata of
+//! each of its two fields supplies the write options for just that field.
+//! `tests/capsule_metadata.rs` in this package traces the byte positions and
+//! options through reading and writing.
 //!
 //! ```
 //! use iku_capsule::{ReadCapsuleHeaderHostExt, WriteCapsuleHeaderHostExt};

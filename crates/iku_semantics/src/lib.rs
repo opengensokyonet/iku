@@ -32,6 +32,98 @@
 //!   [`connection`] (connection options and connection-specific fields,
 //!   §7.6.1).
 //!
+//! # Request and response heads
+//!
+//! [`head::HeadTypes`] selects the request control data, the response control
+//! data and the ordinary field line for a pair of heads. The HTTP request
+//! forms are alternatives in one flat sum: [`head::HttpRequestControl`] for
+//! plain requests and [`head::IndexedHttpRequestControl`] for requests with
+//! compression policies. The corresponding status values are
+//! [`status::StatusCode`] and [`field::WithIndexing`]`<StatusCode>`.
+//!
+//! Import the constructor trait for the form you need, such as
+//! [`head::StandardRequests`] for `standard`, or the corresponding indexed
+//! trait, such as [`head::IndexedStandardRequests`] for
+//! `standard_with_indexing_policy`, to supply the policies explicitly;
+//! indexed control data made from plain values allows indexing.
+//! [`head::HttpRequests::new`] accepts a method and a request target when
+//! all the ordinary HTTP forms are available. Use the constructor traits for
+//! requests with a fixed method, and name the result type when the method
+//! storage cannot be inferred.
+//!
+//! [`head::IndexedHttpRequestControl`]`<M, S, A, P>` selects the storage of
+//! the method, the scheme, the authority and the path with its query. Each
+//! defaults to [`Bytes`](bytes::Bytes). The URI target uses just `S`, `A`
+//! and `P`. The alternatives share `M`, so that a generic reader can borrow
+//! a [`method::Method`]`<M>` from any of them. CONNECT and OPTIONS for the
+//! asterisk target borrow fixed method tokens.
+//!
+//! On indexed control data, [`head::IndexedRequestControl`] borrows the
+//! policies with `indexing_ref`, lets you change them one at a time with
+//! `indexing_mut` and copies them with `indexing`; both borrowed views
+//! support [`head::IntoOwnedIndexing::into_owned`]. Keep the indexed head when
+//! forwarding with compression: `try_into_plain` on an indexed head drops
+//! the policies and joins repeated Cookie lines.
+//!
+//! A reader can take a whole request or response through
+//! [`head::RequestControl`] or [`head::ResponseControl`]; the indexed
+//! traits give access to the policies independently of the ordinary field
+//! lines.
+//!
+//! # Reading and setting fields
+//!
+//! [`field::FieldView`] reads a line that supplies checked names and values
+//! on demand, and [`field::FieldsView`] gives the `rows` of a section or a
+//! head, or those `matching` one name, in section order. Where indexing
+//! policies are kept, [`field::IndexedFieldsView`] reads them along with the
+//! lines. [`field::FieldRows`] says how long a line stays borrowed and how
+//! to implement the iteration.
+//!
+//! [`field::ReadField`] reads a field by its key from a section or a whole
+//! head. For example, reading [`content_length::ContentLengthKey`] checks
+//! that all the lengths agree. With [`host::HostKey`], the built-in heads
+//! give `Ok(None)` for a missing `Host`, `Ok(Some(HostField::Empty))` for an
+//! empty one and an error for repeated lines. A custom head can lend a value
+//! that it has already checked, and a generic reader can call
+//! [`Borrow::borrow`](core::borrow::Borrow::borrow) on an owned or a borrowed
+//! result alike.
+//!
+//! Use [`field::ParseField`] when you already have the values of one field in
+//! section order: `HostKey::parse_field` consumes an iterator of
+//! [`field::FieldValue`]`<D>` and keeps the original storage in
+//! [`host::HostField`]`<D>`.
+//!
+//! A head can implement [`field::SetField`] to accept a complete typed value,
+//! and, for a [`field::MemberField`], [`field::AppendMember`] to add one
+//! member after the existing ones. Adding a member need not add a line;
+//! [`field::FieldSection::append`] appends a complete line. A field
+//! definition in another package replaces the lines of a field by the same
+//! rules as the setters of `ContentLengthKey` and `HostKey`, with
+//! [`field::FieldSection::replace_group`] on a section of lines without
+//! indexing policies and [`field::FieldSection::replace_indexed_group`] on a
+//! section of indexed lines.
+//!
+//! [`head::RequestHead`] and [`head::ResponseHead`] forward each of these
+//! operations to the field section and return its result unchanged. The edits
+//! leave the control data intact: setting `Host` leaves the request target
+//! and its indexing policies unchanged even if the original `Host` supplied
+//! the target authority. The HTTP version is responsible for consistency
+//! between the target and the fields that it writes.
+//!
+//! On a [`field::FieldSection`] of [`field::FieldLine`] or
+//! [`field::FieldLineWithoutIndexing`], setting `ContentLengthKey` or
+//! `HostKey` replaces all occurrences with one line, in the field's serialized
+//! spelling, at the position of the first occurrence, or appends it if the
+//! field was absent. Other lines keep their relative order and policies. A
+//! new indexed line takes the strictest policy of the old lines of that name
+//! (`Never`, then `NoInsert`, then `Allow`); only a field with no previous
+//! occurrence uses [`field::FieldIndexing::default_for`].
+//!
+//! If `set_field` or `append_member` returns an error, including one from
+//! reading the original fields, the head must still expose the same control
+//! data, the same field lines in the same order, the same indexing policies
+//! and the same typed read results.
+//!
 //! The package does not use the standard library; it needs `alloc`.
 //!
 //! [RFC 3986]: https://www.rfc-editor.org/rfc/rfc3986.html

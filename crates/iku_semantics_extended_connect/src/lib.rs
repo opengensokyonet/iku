@@ -3,6 +3,17 @@
 //! This part adds a request form to the selected HTTP semantics. It contributes
 //! no response form. The HTTP version checks whether the peer enabled it.
 //!
+//! A selection of the HTTP request forms with extended CONNECT is
+//! `Sum![Standard, Connect, Asterisk, ExtendedConnect]` for plain requests,
+//! and `Sum![IndexedStandard, IndexedConnect, IndexedAsterisk,
+//! IndexedExtendedConnect]` for requests with compression policies, with the
+//! first three forms from
+//! [`iku_semantics::head`] and [`ExtendedConnect`] or
+//! [`IndexedExtendedConnect`] from this package. The extended form selects the
+//! storage of its protocol separately from that of the other control data.
+//!
+//! The package does not use the standard library; it needs `alloc`.
+//!
 //! [RFC 8441 §4]: https://www.rfc-editor.org/rfc/rfc8441.html#section-4
 //! [RFC 9220]: https://www.rfc-editor.org/rfc/rfc9220.html
 #![no_std]

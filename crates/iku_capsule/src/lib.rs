@@ -81,6 +81,10 @@
 //! assert_eq!(header.length.metadata, 2..3);
 //! ```
 //!
+//! `tests/capsule.rs` in this package has more reading examples, including
+//! forwarding the original bytes to another stream. `tests/encoding.rs` shows
+//! how ordinary writes and buffer loans share the byte budget of a value.
+//!
 //! The package does not use the standard library; it needs `alloc`.
 //!
 //! [RFC 9297]: https://www.rfc-editor.org/rfc/rfc9297.html
