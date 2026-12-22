@@ -1,0 +1,78 @@
+[package]
+name = "iku-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0 OR MIT"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+resolver = "3"
+
+[dependencies]
+nitori_bytes = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "5a261953b4ff3359db2c103c231d0463b9ed9578", default-features = false }
+nitori_call = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "5a261953b4ff3359db2c103c231d0463b9ed9578", default-features = false }
+nitori_codec = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "5a261953b4ff3359db2c103c231d0463b9ed9578", default-features = false }
+nitori_hetero = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "5a261953b4ff3359db2c103c231d0463b9ed9578", default-features = false }
+nitori_io = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "5a261953b4ff3359db2c103c231d0463b9ed9578", default-features = false }
+sakuya_var_int = { version = "0.0.0", git = "https://github.com/opengensokyonet/sakuya", rev = "a3f817d7b67e3bb70020f02af8e0499f468f50b2" }
+iku_capsule = { path = "../../crates/iku_capsule" }
+iku_pseudo_headers = { path = "../../crates/iku_pseudo_headers" }
+iku_pseudo_headers_extended_connect = { path = "../../crates/iku_pseudo_headers_extended_connect" }
+iku_semantics = { path = "../../crates/iku_semantics" }
+iku_semantics_extended_connect = { path = "../../crates/iku_semantics_extended_connect" }
+iku_structured_fields = { path = "../../crates/iku_structured_fields" }
+iku_uri = { path = "../../crates/iku_uri" }
+iku_web_transport = { path = "../../crates/iku_web_transport" }
+libfuzzer-sys = "0.4.13"
+bytes = { version = "1.12.1", default-features = false }
+
+[lib]
+path = "src/lib.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "capsule"
+path = "fuzz_targets/capsule.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "structured_fields"
+path = "fuzz_targets/structured_fields.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "uri"
+path = "fuzz_targets/uri.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fields"
+path = "fuzz_targets/fields.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pseudo_headers"
+path = "fuzz_targets/pseudo_headers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "web_transport"
+path = "fuzz_targets/web_transport.rs"
+test = false
+doc = false
+bench = false

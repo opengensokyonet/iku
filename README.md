@@ -54,6 +54,22 @@ It checks that the Git dependencies are locked at the sources `Cargo.toml` decla
 
 For development against local checkouts of SNAFU, nitori or sakuya, an ignored `.cargo/config.toml` may patch their Git sources to local paths under `[patch."https://github.com/opengensokyonet/snafu"]`, `[patch."https://github.com/opengensokyonet/nitori"]` and `[patch."https://github.com/opengensokyonet/sakuya"]`. Keep that configuration and the resulting lockfile changes out of commits; the committed lockfile records the public sources.
 
+## Fuzzing
+
+The separate [verification/iku-fuzz](verification/iku-fuzz) workspace exercises the public APIs with cargo-fuzz and libFuzzer, comparing them with reference code written from the specifications. The `capsule` target reads capsules from a segmented stream, checks headers, truncation, skipping and the bounds of values, and writes them back. The `structured_fields` target compares parsing and serialization of items, lists and dictionaries over one or several lines with a second implementation of RFC 9651. The `uri` target compares the scheme, authority and path with query with the grammar of RFC 3986. The `fields` target covers field names, values and sections, `Content-Length`, `Host`, `TE`, `Connection`, `Cookie` and the fields of the Capsule Protocol. The `pseudo_headers` target collects arbitrary lines as the pseudo-header fields of requests, extended CONNECT requests and responses, checks what is accepted and rejected against RFC 9114 and RFC 9220, and reads back what is written. The `web_transport` target covers the `WT_CLOSE_SESSION` and `WT_DRAIN_SESSION` capsules and the `WT-Available-Protocols` and `WT-Protocol` fields.
+
+Cargo generates the lockfile of that workspace locally. With cargo-fuzz installed, run from the repository root. The writable corpus directory comes first, so the checked-in seeds stay as they are.
+
+```sh
+fuzz_dir=verification/iku-fuzz
+for target in capsule structured_fields uri fields pseudo_headers web_transport; do
+    mkdir -p "$fuzz_dir/corpus/$target"
+    cargo fuzz run --fuzz-dir "$fuzz_dir" "$target" "$fuzz_dir/corpus/$target" "$fuzz_dir/seeds/$target" -- -max_total_time=60
+done
+```
+
+To replay a saved input, pass its file path after the target, for example `cargo fuzz run --fuzz-dir verification/iku-fuzz uri verification/iku-fuzz/seeds/uri/authority-ipv6`.
+
 ## License
 
 Software and code examples are licensed under either [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option. Explanatory documentation is licensed under [CC BY 4.0](LICENSE-CC-BY). Contributors retain copyright in their contributions. Project names and logos are not licensed as trademarks by these licenses.
