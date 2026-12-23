@@ -76,7 +76,8 @@ impl<D: AsBuf> Scheme<D> {
     }
 
     /// Whether the scheme is `http` or `https`, whose URIs need a non-empty
-    /// host (RFC 9110 §4.2.1, §4.2.2).
+    /// host (RFC 9110 §4.2.1, §4.2.2) and whose `:path` is not empty (RFC 9113
+    /// §8.3.1, RFC 9114 §4.3.1).
     pub fn is_http_or_https(&self) -> bool {
         self.default_port().is_some()
     }

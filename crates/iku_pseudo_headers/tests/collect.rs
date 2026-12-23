@@ -261,7 +261,7 @@ fn path_codec_only_accepts_an_isolated_asterisk_or_a_checked_path() {
     use nitori_codec::host::{DecodeHostExt, EncodeHostExt};
     use nitori_io::KnownLen;
 
-    for text in ["*", "/aB?X=%2f"] {
+    for text in ["*", "", "/aB?X=%2f"] {
         let mut input = text.as_bytes();
         let value = input.sync_decode_unpin::<Path<&[u8]>>().unwrap();
         assert!(input.is_empty());
@@ -270,7 +270,7 @@ fn path_codec_only_accepts_an_isolated_asterisk_or_a_checked_path() {
         assert_eq!(value.known_len(), output.len());
         assert_eq!(&output[..], text.as_bytes());
     }
-    for text in ["", "**", "*?query", "/bad%"] {
+    for text in ["**", "*?query", "?query", "/bad%"] {
         let mut input = text.as_bytes();
         assert!(input.sync_decode_unpin::<Path<&[u8]>>().is_err());
         assert!(input.is_empty());

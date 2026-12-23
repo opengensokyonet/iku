@@ -13,6 +13,7 @@ use iku_semantics::{
     head::RequestControlError,
     method::Method,
     protocol::Protocol,
+    target::EmptyPathError,
 };
 use iku_uri::{Authority, PathAndQuery, Scheme};
 use nitori_hetero::{
@@ -44,7 +45,8 @@ where
     pub scheme: WithIndexing<Scheme<Data<SchemeField, S>>>,
     /// The authority pseudo-header, if present.
     pub authority: Option<WithIndexing<Authority<Data<AuthorityField, S>>>>,
-    /// The path and query of the target URI.
+    /// The path and query of the target URI. They can be empty if the scheme is
+    /// neither `http` nor `https`.
     pub path: WithIndexing<PathAndQuery<Data<PathField, S>>>,
 }
 
@@ -146,6 +148,12 @@ impl Part {
             }
             .into());
         };
+        if value.is_empty() && scheme.value.is_http_or_https() {
+            return Err(RequestPseudoHeadersError::EmptyPath {
+                source: EmptyPathError,
+            }
+            .into());
+        }
         Ok(Sum2::V1(ExtendedConnect {
             method_indexing: method.indexing,
             protocol,

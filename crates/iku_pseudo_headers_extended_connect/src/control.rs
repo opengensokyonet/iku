@@ -5,7 +5,7 @@ use iku_pseudo_headers::{AuthorityField, MethodField, PathField, SchemeField, St
 use iku_semantics::{
     field::WithIndexing,
     head::RequestControl,
-    target::{IndexedTargetUri, MissingAuthorityError},
+    target::{IndexedTargetUri, TargetUriError},
 };
 use iku_semantics_extended_connect::{IndexedExtendedConnect, IndexedExtendedConnectRequests};
 use iku_uri::Authority;
@@ -33,12 +33,12 @@ where
     ///
     /// # Errors
     ///
-    /// Returns [`MissingAuthorityError`] when the target URI requires an
-    /// authority and neither source provides one.
+    /// Returns [`TargetUriError`] when the target URI requires an authority and
+    /// neither source provides one, or requires a path and it is empty.
     pub fn into_control(
         self,
         host: Option<WithIndexing<Authority<Data<AuthorityField, S>>>>,
-    ) -> Result<Control<S>, MissingAuthorityError> {
+    ) -> Result<Control<S>, TargetUriError> {
         let target = IndexedTargetUri::new(self.scheme, self.authority.or(host), self.path)?;
         Ok(
             IndexedExtendedConnect::extended_connect_with_indexing_policy(

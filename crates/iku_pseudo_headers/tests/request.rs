@@ -6,6 +6,7 @@ use iku_pseudo_headers::{
 use iku_semantics::{
     field::FieldIndexing::{self, Allow, Never, NoInsert},
     head::RequestControlError,
+    target::EmptyPathError,
 };
 use nitori_hetero::list::List;
 
@@ -158,6 +159,45 @@ fn rejects_a_request_missing_method_scheme_or_path() {
         Part::request(collect(&[OPTIONS, ASTERISK])),
         Err(RequestPseudoHeadersError::MissingScheme)
     ));
+}
+
+#[test]
+fn another_scheme_can_have_an_empty_path() {
+    const COAP: Field<'static> = (":scheme", "coap", Allow);
+    const EMPTY: Field<'static> = (":path", "", Never);
+    // An OPTIONS request too: HTTP/2 asks for `*` of http and https alone
+    // (RFC 9113 §8.3.1).
+    for fields in [
+        [GET, COAP, AUTHORITY, EMPTY],
+        [EMPTY, AUTHORITY, COAP, GET],
+        [OPTIONS, COAP, AUTHORITY, EMPTY],
+    ] {
+        let Ok(RequestPseudoHeaders::Standard { path, .. }) = Part::request(collect(&fields))
+        else {
+            panic!("expected a standard request");
+        };
+        assert_eq!(path.value.as_bytes(), b"");
+        assert_eq!(path.indexing, Never);
+    }
+}
+
+#[test]
+fn rejects_an_empty_path_for_http_and_https() {
+    const EMPTY: Field<'static> = (":path", "", Never);
+    for scheme in [HTTPS, (":scheme", "HTTP", Allow)] {
+        for fields in [
+            [GET, scheme, AUTHORITY, EMPTY],
+            [EMPTY, AUTHORITY, scheme, GET],
+            [OPTIONS, scheme, AUTHORITY, EMPTY],
+        ] {
+            assert_eq!(
+                Part::request(collect(&fields)).err(),
+                Some(RequestPseudoHeadersError::EmptyPath {
+                    source: EmptyPathError,
+                })
+            );
+        }
+    }
 }
 
 #[test]

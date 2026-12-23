@@ -4,6 +4,13 @@ use crate::head::{IntoOwnedIndexing, IntoPlain};
 use bytes::{Buf, Bytes, buf::Chain};
 use core::ptr;
 
+const MISSING_AUTHORITY: TargetUriError = TargetUriError::MissingAuthority {
+    source: MissingAuthorityError,
+};
+const EMPTY_PATH: TargetUriError = TargetUriError::EmptyPath {
+    source: EmptyPathError,
+};
+
 fn authority(text: &str) -> Authority {
     Authority::new(text.as_bytes()).unwrap()
 }
@@ -25,17 +32,17 @@ fn target_uri_rejects_http_and_https_without_an_authority() {
     // RFC 9110 §4.2.1, §4.2.2.
     assert_eq!(
         TargetUri::new(Scheme::HTTP, None::<Authority>, PathAndQuery::ROOT),
-        Err(MissingAuthorityError)
+        Err(MISSING_AUTHORITY)
     );
     assert_eq!(
         TargetUri::new(Scheme::HTTPS, None::<Authority>, PathAndQuery::ROOT),
-        Err(MissingAuthorityError)
+        Err(MISSING_AUTHORITY)
     );
     // Scheme comparisons ignore ASCII case, including for the authority requirement.
     let upper = Scheme::from_static("HTTP").unwrap();
     assert_eq!(
         TargetUri::new(upper, None::<Authority>, PathAndQuery::ROOT),
-        Err(MissingAuthorityError)
+        Err(MISSING_AUTHORITY)
     );
 }
 
@@ -51,6 +58,54 @@ fn target_uri_allows_another_scheme_without_an_authority() {
 fn target_uri_allows_another_scheme_with_an_authority() {
     let scheme = Scheme::from_static("ftp").unwrap();
     assert!(TargetUri::new(scheme, Some(authority("h:21")), PathAndQuery::ROOT).is_ok());
+}
+
+#[test]
+fn only_http_and_https_targets_need_a_path() {
+    // RFC 9110 §4.2.3, RFC 9114 §4.3.1.
+    for (scheme, expected) in [
+        ("http", Err(EMPTY_PATH)),
+        ("HTTPS", Err(EMPTY_PATH)),
+        ("coap", Ok(())),
+    ] {
+        let scheme = Scheme::from_static(scheme).unwrap();
+        for empty in [PathAndQuery::EMPTY, path("")] {
+            let plain = TargetUri::new(scheme.clone(), Some(authority("h")), empty.clone());
+            let indexed = IndexedTargetUri::new(
+                WithIndexing {
+                    value: scheme.clone(),
+                    indexing: FieldIndexing::Never,
+                },
+                Some(WithIndexing {
+                    value: authority("h"),
+                    indexing: FieldIndexing::Allow,
+                }),
+                WithIndexing {
+                    value: empty,
+                    indexing: FieldIndexing::Allow,
+                },
+            );
+            assert_eq!(plain.map(drop), expected);
+            assert_eq!(indexed.map(drop), expected);
+        }
+    }
+    // Without an authority either, that is what is reported.
+    assert_eq!(
+        TargetUri::new(Scheme::HTTP, None::<Authority>, PathAndQuery::EMPTY),
+        Err(MISSING_AUTHORITY)
+    );
+}
+
+#[test]
+fn target_uri_errors_display_as_their_rule() {
+    assert_eq!(
+        alloc::format!("{MISSING_AUTHORITY}"),
+        alloc::format!("{MissingAuthorityError}")
+    );
+    assert_eq!(
+        alloc::format!("{EMPTY_PATH}"),
+        "an http or https target URI has an empty path"
+    );
 }
 
 #[test]
@@ -215,7 +270,7 @@ fn indexed_targets_check_the_scheme_even_when_it_is_never_indexed() {
         };
         assert_eq!(
             IndexedTargetUri::new(scheme.clone(), None::<WithIndexing<Authority>>, root),
-            Err(MissingAuthorityError)
+            Err(MISSING_AUTHORITY)
         );
         assert_eq!(
             IndexedAsteriskTarget::new(
@@ -362,7 +417,7 @@ fn segmented_http_scheme_requires_an_authority() {
     let scheme = || Scheme::new(Segmented(&scheme[..2], &scheme[2..])).unwrap();
     assert_eq!(
         TargetUri::new(scheme(), None::<Authority<&[u8]>>, PathAndQuery::ROOT),
-        Err(MissingAuthorityError)
+        Err(MISSING_AUTHORITY)
     );
     assert_eq!(
         IndexedAsteriskTarget::new(

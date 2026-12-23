@@ -70,8 +70,13 @@ impl<S: AsBuf, A: AsBuf, P: AsBuf> Hash for RequestTarget<S, A, P> {
 /// The components of a target URI that HTTP uses: scheme, authority, path
 /// and query (RFC 9110 §7.1).
 ///
-/// An `http` or `https` URI has an authority (§4.2.1, §4.2.2); a URI of
-/// another scheme can lack one.
+/// An `http` or `https` URI has an authority (§4.2.1, §4.2.2). Its path can be
+/// left out, which means `/` (§4.2.3), but here it is written `/`, as `:path`
+/// requires ([RFC 9113] §8.3.1, [RFC 9114] §4.3.1). A URI of another scheme can
+/// lack an authority, and its path can be empty.
+///
+/// [RFC 9113]: https://www.rfc-editor.org/rfc/rfc9113.html
+/// [RFC 9114]: https://www.rfc-editor.org/rfc/rfc9114.html
 #[derive(Clone)]
 pub struct TargetUri<S: AsBuf = Bytes, A: AsBuf = Bytes, P: AsBuf = Bytes> {
     scheme: Scheme<S>,
@@ -86,14 +91,15 @@ impl<S: AsBuf, A: AsBuf, P: AsBuf> TargetUri<S, A, P> {
     ///
     /// # Errors
     ///
-    /// [`MissingAuthorityError`] if the scheme is `http` or `https` and there
-    /// is no authority.
+    /// [`TargetUriError`] if the scheme is `http` or `https` and there is no
+    /// authority or the path is empty.
     pub fn new(
         scheme: Scheme<S>,
         authority: Option<Authority<A>>,
         path_and_query: PathAndQuery<P>,
-    ) -> Result<Self, MissingAuthorityError> {
+    ) -> Result<Self, TargetUriError> {
         check_authority(&scheme, authority.as_ref())?;
+        check_path(&scheme, &path_and_query)?;
         Ok(Self {
             scheme,
             authority,
@@ -111,7 +117,8 @@ impl<S: AsBuf, A: AsBuf, P: AsBuf> TargetUri<S, A, P> {
         self.authority.as_ref()
     }
 
-    /// The path and the query.
+    /// The path and the query. They are empty only if the scheme is neither
+    /// `http` nor `https`.
     pub fn path_and_query(&self) -> &PathAndQuery<P> {
         &self.path_and_query
     }
@@ -172,10 +179,38 @@ impl<S: AsBuf, A: AsBuf> AsteriskTarget<S, A> {
     }
 }
 
+/// The components do not make a target URI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snafu)]
+pub enum TargetUriError {
+    /// The scheme is `http` or `https`, and there is no authority.
+    #[snafu(transparent)]
+    MissingAuthority {
+        /// The rule.
+        source: MissingAuthorityError,
+    },
+    /// The scheme is `http` or `https`, and the path is empty.
+    #[snafu(transparent)]
+    EmptyPath {
+        /// The rule.
+        source: EmptyPathError,
+    },
+}
+
 /// An `http` or `https` URI has no authority (RFC 9110 §4.2.1, §4.2.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Snafu)]
 #[snafu(display("an http or https target URI has no authority"))]
 pub struct MissingAuthorityError;
+
+/// The path of an `http` or `https` target URI is empty. HTTP/2 and HTTP/3
+/// forbid that in `:path` ([RFC 9113] §8.3.1, [RFC 9114] §4.3.1): a URI
+/// without a path is sent with `/`, which means the same (RFC 9110 §4.2.3), or
+/// with `*` in an OPTIONS request (§7.1).
+///
+/// [RFC 9113]: https://www.rfc-editor.org/rfc/rfc9113.html
+/// [RFC 9114]: https://www.rfc-editor.org/rfc/rfc9114.html
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snafu)]
+#[snafu(display("an http or https target URI has an empty path"))]
+pub struct EmptyPathError;
 
 fn check_authority<S: AsBuf, A: AsBuf>(
     scheme: &Scheme<S>,
@@ -183,6 +218,16 @@ fn check_authority<S: AsBuf, A: AsBuf>(
 ) -> Result<(), MissingAuthorityError> {
     if authority.is_none() && scheme.is_http_or_https() {
         return MissingAuthoritySnafu.fail();
+    }
+    Ok(())
+}
+
+fn check_path<S: AsBuf, P: AsBuf>(
+    scheme: &Scheme<S>,
+    path_and_query: &PathAndQuery<P>,
+) -> Result<(), EmptyPathError> {
+    if path_and_query.is_empty() && scheme.is_http_or_https() {
+        return EmptyPathSnafu.fail();
     }
     Ok(())
 }

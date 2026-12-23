@@ -68,10 +68,25 @@ fn path_accepts_pct_encoded() {
 }
 
 #[test]
-fn path_rejects_empty_and_relative_input() {
-    assert_eq!(new(""), Err(PathAndQueryError::NotAbsolute));
-    assert_eq!(new("a"), Err(PathAndQueryError::NotAbsolute));
+fn a_path_can_be_empty_alone() {
+    // RFC 3986 §3.3: path-empty; RFC 9114 §4.3.1.
+    let p = new("").unwrap();
+    assert_eq!(p, PathAndQuery::EMPTY);
+    assert!(p.is_empty());
+    assert!(!PathAndQuery::ROOT.is_empty());
+    assert_eq!(p.as_bytes(), b"");
+    assert_eq!(p.path(), b"");
+    assert_eq!(p.query(), None);
+    assert_eq!(format!("{p}"), "");
+    assert_ne!(p, PathAndQuery::ROOT);
+    // `:path` is empty or starts with a path (RFC 9114 §4.3.1).
+    assert_eq!(new("?"), Err(PathAndQueryError::NotAbsolute));
     assert_eq!(new("?a"), Err(PathAndQueryError::NotAbsolute));
+}
+
+#[test]
+fn path_rejects_relative_input() {
+    assert_eq!(new("a"), Err(PathAndQueryError::NotAbsolute));
     assert_eq!(new("*"), Err(PathAndQueryError::NotAbsolute));
     assert_eq!(
         PathAndQuery::from_static("http://a/"),

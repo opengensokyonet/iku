@@ -114,6 +114,7 @@ fn check_path(bytes: &[u8], c0: u8, c1: u8) {
         return;
     };
     assert_eq!(path, chunked.unwrap());
+    assert_eq!(path.is_empty(), bytes.is_empty());
     let mut parts = bytes.splitn(2, |&b| b == b'?');
     assert_eq!(Some(path.path()), parts.next());
     assert_eq!(path.query(), parts.next());

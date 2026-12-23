@@ -224,6 +224,9 @@ fn broken(seen: &Seen<'_>) -> Vec<&'static str> {
         return vec!["method"];
     };
     let connect = method.value == b"CONNECT";
+    let http = seen
+        .get(b":scheme")
+        .is_some_and(|s| uri::default_port(&s.value).is_some());
     let scheme = seen.get(b":scheme").is_some();
     let path = seen.get(b":path");
     let authority = seen.get(b":authority");
@@ -246,6 +249,10 @@ fn broken(seen: &Seen<'_>) -> Vec<&'static str> {
             path.is_some_and(|p| p.value == b"*") && method.value != b"OPTIONS",
             "asterisk",
         );
+        rule(
+            http && path.is_some_and(|p| p.value.is_empty()),
+            "empty path",
+        );
     }
     broken
 }
@@ -259,6 +266,7 @@ fn rule_of(error: &RequestPseudoHeadersError) -> &'static str {
         E::ConnectWithoutAuthority => "CONNECT without authority",
         E::MissingScheme => "scheme",
         E::MissingPath => "path",
+        E::EmptyPath { .. } => "empty path",
         E::InconsistentRequest {
             source: RequestControlError::ConnectWithoutPort,
         } => "CONNECT without port",

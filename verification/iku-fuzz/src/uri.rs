@@ -52,10 +52,10 @@ pub fn is_scheme(bytes: &[u8]) -> bool {
             .all(|&b| b.is_ascii_alphanumeric() || b"+-.".contains(&b))
 }
 
-/// An absolute path with an optional query (§3.3, §3.4; RFC 9110 §4.1,
-/// `absolute-path [ "?" query ]`).
+/// An empty path, or an absolute path with an optional query (§3.3, §3.4;
+/// RFC 9110 §4.1, `absolute-path [ "?" query ]`).
 pub fn is_path_and_query(bytes: &[u8]) -> bool {
-    bytes.first() == Some(&b'/')
+    matches!(bytes, [] | [b'/', ..])
         && is_encoded(bytes, |b| {
             is_unreserved(b) || is_sub_delim(b) || b":@/?".contains(&b)
         })

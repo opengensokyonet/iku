@@ -1,5 +1,8 @@
 //! A URI component occupies the entire input. The caller delimits it before
 //! decoding. Encoding borrows the checked component and streams it to the sink.
+//!
+//! Decoding takes the data out of the source and leaves the default value, so
+//! decoding from it again reads an empty component, which a path can be.
 
 use crate::{Authority, AuthorityError, PathAndQuery, PathAndQueryError, Scheme, SchemeError};
 use bytes::Buf;

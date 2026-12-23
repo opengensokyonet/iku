@@ -40,6 +40,13 @@ fn path_keeps_query_spelling_and_reports_invalid_escapes() {
     assert_eq!(path.known_len(), output.len());
     assert_eq!(&output[..], b"/PaTh?Q=%2F");
 
+    let empty = Bytes::new().sync_decode_unpin::<PathAndQuery>().unwrap();
+    assert_eq!(empty, PathAndQuery::EMPTY);
+    output.clear();
+    output.sync_encode_unpin(&empty).unwrap();
+    assert_eq!(empty.known_len(), 0);
+    assert!(output.is_empty());
+
     let mut invalid = b"/broken%G0".as_slice();
     let error = invalid
         .sync_decode_unpin::<PathAndQuery<&[u8]>>()

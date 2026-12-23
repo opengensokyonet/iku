@@ -7,6 +7,7 @@ use iku_pseudo_headers_extended_connect::{ExtendedConnect, Part, RequestError};
 use iku_semantics::{
     field::FieldIndexing::{self, Allow, Never, NoInsert},
     head::RequestControlError,
+    target::EmptyPathError,
 };
 use nitori_hetero::{list::Concat, sum::Sum2};
 
@@ -140,6 +141,42 @@ fn rejects_a_protocol_request_missing_method_scheme_or_path() {
             source: RequestPseudoHeadersError::MissingPath,
         })
     ));
+}
+
+#[test]
+fn another_scheme_can_have_an_empty_path() {
+    const COAP: Field<'static> = (":scheme", "coap", Allow);
+    const EMPTY: Field<'static> = (":path", "", Never);
+    for fields in [
+        [CONNECT, PROTOCOL, COAP, AUTHORITY, EMPTY],
+        [EMPTY, AUTHORITY, COAP, PROTOCOL, CONNECT],
+    ] {
+        let Ok(Sum2::V1(ExtendedConnect { path, .. })) = Part::request(collect(&fields)) else {
+            panic!("expected Extended CONNECT");
+        };
+        assert_eq!(path.value.as_bytes(), b"");
+        assert_eq!(path.indexing, Never);
+    }
+}
+
+#[test]
+fn rejects_an_empty_path_for_http_and_https() {
+    const EMPTY: Field<'static> = (":path", "", Never);
+    for scheme in [HTTPS, (":scheme", "HTTP", Allow)] {
+        for fields in [
+            [CONNECT, PROTOCOL, scheme, AUTHORITY, EMPTY],
+            [EMPTY, AUTHORITY, scheme, PROTOCOL, CONNECT],
+        ] {
+            assert_eq!(
+                Part::request(collect(&fields)).err(),
+                Some(RequestError::Http {
+                    source: RequestPseudoHeadersError::EmptyPath {
+                        source: EmptyPathError,
+                    },
+                })
+            );
+        }
+    }
 }
 
 #[test]

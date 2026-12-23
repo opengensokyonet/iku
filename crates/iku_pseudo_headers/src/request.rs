@@ -13,6 +13,7 @@ use iku_semantics::{
     head::RequestControlError,
     method::Method,
     status::StatusCode,
+    target::EmptyPathError,
 };
 use iku_uri::{Authority, PathAndQuery, Scheme};
 use nitori_hetero::list::Lookup;
@@ -37,7 +38,8 @@ where
         scheme: WithIndexing<Scheme<Data<SchemeField, S>>>,
         /// The authority pseudo-header, if present.
         authority: Option<WithIndexing<Authority<Data<AuthorityField, S>>>>,
-        /// The absolute path with its optional query.
+        /// The absolute path with its optional query. It can be empty if the
+        /// scheme is neither `http` nor `https`.
         path: WithIndexing<PathAndQuery<Data<PathField, S>>>,
     },
     /// A tunnel to a host and port.
@@ -196,6 +198,12 @@ pub enum RequestPseudoHeadersError {
     /// A URI or asterisk target needs a path.
     #[snafu(display("the request lacks :path"))]
     MissingPath,
+    /// `:path` is empty, which the `http` and `https` schemes do not allow.
+    #[snafu(display("the request has an empty :path"))]
+    EmptyPath {
+        /// The rule of the target.
+        source: EmptyPathError,
+    },
     /// The target and method do not meet the HTTP semantics requirements.
     #[snafu(display("the request method and target are inconsistent"))]
     InconsistentRequest {
@@ -301,6 +309,11 @@ where
             Path::Asterisk => Err(RequestPseudoHeadersError::InconsistentRequest {
                 source: RequestControlError::AsteriskWithoutOptions,
             }),
+            Path::PathAndQuery(value) if value.is_empty() && scheme.value.is_http_or_https() => {
+                Err(RequestPseudoHeadersError::EmptyPath {
+                    source: EmptyPathError,
+                })
+            }
             Path::PathAndQuery(value) => Ok(Self::Standard {
                 method,
                 scheme,

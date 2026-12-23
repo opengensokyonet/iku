@@ -20,7 +20,8 @@ use nitori_io::{
 pub enum Path<D: AsBuf = Bytes> {
     /// The literal asterisk in an OPTIONS request for the server.
     Asterisk,
-    /// An absolute path and an optional query.
+    /// An absolute path and an optional query, or an empty path, which only a
+    /// scheme other than `http` and `https` allows.
     PathAndQuery(PathAndQuery<D>),
 }
 
@@ -55,7 +56,8 @@ impl<D: AsBuf> Hash for Path<D> {
 }
 
 impl<D: AsBuf> Path<D> {
-    /// Validates a complete `:path` without interpreting the method.
+    /// Validates a complete `:path` without interpreting the method or the
+    /// scheme.
     ///
     /// # Errors
     ///

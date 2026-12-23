@@ -1,21 +1,30 @@
-//! Absolute paths with an optional query (RFC 3986 §3.3, §3.4).
+//! Empty paths, and absolute paths with an optional query (RFC 3986 §3.3,
+//! §3.4).
 
 use crate::chars::{
     InvalidPercentEncodingError, check_percent_digits, display_octets, hash_octets, is_sub_delim,
     is_unreserved, octets_eq,
 };
-use bytes::{Bytes, buf::IntoIter};
+use bytes::{Buf as _, Bytes, buf::IntoIter};
 use core::{fmt, hash::Hash};
 use nitori_bytes::AsBuf;
 use snafu::{ResultExt, Snafu};
 
-/// An absolute path and an optional query: `absolute-path [ "?" query ]`
-/// (RFC 9110 §4.1, RFC 3986 §3.3, §3.4).
+/// The path and the query of a target URI: an absolute path and an optional
+/// query, `absolute-path [ "?" query ]` (RFC 9110 §4.1, RFC 3986 §3.3, §3.4),
+/// or nothing at all. It holds no fragment.
 ///
-/// It always starts with `/`: an `http` or `https` URI without a path has
-/// the path `/` (RFC 9110 §4.2.3), and HTTP/2 and HTTP/3 send `/` in `:path`
-/// for it ([RFC 9114 §4.3.1]). It holds no fragment.
+/// **It does not always start with `/`.** Every URI has a path, but the path
+/// can be empty (RFC 3986 §3), as in `coap://example.com`, and HTTP/2 and
+/// HTTP/3 forbid an empty `:path` only for `http` and `https`
+/// ([RFC 9113 §8.3.1], [RFC 9114 §4.3.1]). Check
+/// [`is_empty`](Self::is_empty) before relying on the first byte, unless the
+/// value comes from a target whose scheme is known to be `http` or `https`:
+/// the request targets of `iku_semantics` refuse an empty path for them. An
+/// empty path has no query here, because a `:path` that is not empty starts
+/// with `/`.
 ///
+/// [RFC 9113 §8.3.1]: https://www.rfc-editor.org/rfc/rfc9113.html#section-8.3.1
 /// [RFC 9114 §4.3.1]: https://www.rfc-editor.org/rfc/rfc9114.html#section-4.3.1
 #[derive(Clone)]
 pub struct PathAndQuery<D: AsBuf = Bytes> {
@@ -31,6 +40,12 @@ impl PathAndQuery {
         question: None,
     };
 
+    /// The empty path, without a query.
+    pub const EMPTY: Self = Self {
+        bytes: Bytes::new(),
+        question: None,
+    };
+
     /// As [`PathAndQuery::new`], without copying `text`.
     ///
     /// # Errors
@@ -42,19 +57,21 @@ impl PathAndQuery {
 }
 
 impl<D: AsBuf> PathAndQuery<D> {
-    /// Checks that `bytes` is an absolute path with an optional query.
+    /// Checks that `bytes` is empty, or an absolute path with an optional
+    /// query.
     ///
     /// A path holds `pchar` and `/`; a query also holds `?`. A `pchar` is an
     /// unreserved character, a sub-delimiter, `:`, `@`, or a percent-encoding.
     ///
     /// # Errors
     ///
-    /// [`PathAndQueryError`] if `bytes` does not start with `/`, holds a byte
-    /// that neither a path nor a query can hold (including `#`), or holds a
-    /// `%` that two hexadecimal digits do not follow.
+    /// [`PathAndQueryError`] if `bytes` starts with something other than `/`,
+    /// holds a byte that neither a path nor a query can hold (including `#`),
+    /// or holds a `%` that two hexadecimal digits do not follow.
     pub fn new(bytes: D) -> Result<Self, PathAndQueryError> {
         let mut input = IntoIter::new(bytes.as_buf()).enumerate();
-        if input.next() != Some((0, b'/')) {
+        // An empty path is a path (RFC 3986 §3.3), with nothing more to check.
+        if input.next().is_some_and(|(_, first)| first != b'/') {
             return NotAbsoluteSnafu.fail();
         }
         let mut question = None;
@@ -77,6 +94,12 @@ impl<D: AsBuf> PathAndQuery<D> {
         Ok(Self { bytes, question })
     }
 
+    /// Whether there is neither a path nor a query. Otherwise the first byte
+    /// is `/`.
+    pub fn is_empty(&self) -> bool {
+        !self.as_buf().has_remaining()
+    }
+
     /// Borrows the path and query as written if the cursor can yield a slice.
     /// For segmented storage, use [`AsBuf::as_buf`].
     pub fn as_bytes<'a>(&'a self) -> &'a [u8]
@@ -91,7 +114,8 @@ impl<D: AsBuf> PathAndQuery<D> {
         self.bytes
     }
 
-    /// The path without the query, if the cursor can yield a slice.
+    /// The path without the query, if the cursor can yield a slice. It is
+    /// empty when [`is_empty`](Self::is_empty) is true.
     pub fn path<'a>(&'a self) -> &'a [u8]
     where
         D::Buf<'a>: Into<&'a [u8]>,
@@ -147,11 +171,11 @@ impl<D: AsBuf> fmt::Debug for PathAndQuery<D> {
     }
 }
 
-/// The bytes are not an absolute path with an optional query.
+/// The bytes are neither empty nor an absolute path with an optional query.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Snafu)]
 #[snafu(visibility(pub(crate)))]
 pub enum PathAndQueryError {
-    /// The bytes do not start with `/`; an empty path is written `/`.
+    /// The bytes start with something other than `/`.
     #[snafu(display("a path does not start with a slash"))]
     NotAbsolute,
     /// A byte that neither a path nor a query can hold.

@@ -11,7 +11,10 @@ use iku_semantics::{
         IndexedHttpRequestControl, IndexedRequestControl, IndexedStandard, IndexedStandardRequests,
         RequestControl, RequestControlError,
     },
-    target::{IndexedAsteriskTarget, IndexedTargetUri, MissingAuthorityError},
+    target::{
+        EmptyPathError, IndexedAsteriskTarget, IndexedTargetUri, MissingAuthorityError,
+        TargetUriError,
+    },
 };
 use iku_uri::Authority;
 use nitori_hetero::sum::Sum3;
@@ -63,8 +66,7 @@ where
                 authority,
                 path,
             } => {
-                let target = IndexedTargetUri::new(scheme, authority.or(host), path)
-                    .context(MissingAuthoritySnafu)?;
+                let target = IndexedTargetUri::new(scheme, authority.or(host), path)?;
                 Control::<S>::standard_with_indexing_policy(method, target)
                     .context(InvalidRequestControlSnafu)
             }
@@ -181,10 +183,25 @@ pub enum IntoRequestControlError {
         /// The authority required by the target is absent.
         source: MissingAuthorityError,
     },
+    /// The path of an HTTP or HTTPS target is empty.
+    #[snafu(display("cannot construct the request target"))]
+    EmptyPath {
+        /// The path of the target is empty.
+        source: EmptyPathError,
+    },
     /// The method and the target do not agree.
     #[snafu(display("cannot construct request control data"))]
     InvalidRequestControl {
         /// The violated rule for the request form.
         source: RequestControlError,
     },
+}
+
+impl From<TargetUriError> for IntoRequestControlError {
+    fn from(error: TargetUriError) -> Self {
+        match error {
+            TargetUriError::MissingAuthority { source } => Self::MissingAuthority { source },
+            TargetUriError::EmptyPath { source } => Self::EmptyPath { source },
+        }
+    }
 }

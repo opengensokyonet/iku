@@ -10,7 +10,7 @@ use iku_semantics::{
     host::{HostField, HostKey},
     method::Method,
     status::StatusCode,
-    target::MissingAuthorityError,
+    target::{EmptyPathError, MissingAuthorityError},
 };
 use iku_uri::{Authority, PathAndQuery, Scheme};
 use nitori_hetero::sum::Sum3;
@@ -242,6 +242,27 @@ fn missing_authority_retains_the_target_error() {
         );
         assert!(error.source().unwrap().is::<MissingAuthorityError>());
     }
+}
+
+#[test]
+fn an_empty_path_is_kept_or_retains_the_target_error() {
+    let request = |scheme: &'static str| -> RequestPseudoHeaders {
+        RequestPseudoHeaders::Standard {
+            method: marked(Method::GET, Allow),
+            scheme: marked(Scheme::from_static(scheme).unwrap(), Allow),
+            authority: Some(authority(b"example.org", Allow)),
+            path: marked(PathAndQuery::EMPTY, Never),
+        }
+    };
+    assert_round_trip(&request("coap").into_control(None).unwrap());
+    let error = request("https").into_control(None).unwrap_err();
+    assert_eq!(
+        error,
+        IntoRequestControlError::EmptyPath {
+            source: EmptyPathError,
+        }
+    );
+    assert!(error.source().unwrap().is::<EmptyPathError>());
 }
 
 #[test]

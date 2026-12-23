@@ -16,10 +16,10 @@ use iku_semantics::{
     },
     host::HostField,
     method::Method,
-    target::MissingAuthorityError,
+    target::{EmptyPathError, MissingAuthorityError, TargetUriError},
 };
 use iku_semantics_extended_connect::IndexedExtendedConnect;
-use iku_uri::Authority;
+use iku_uri::{Authority, PathAndQuery, Scheme};
 use nitori_bytes::AsBuf;
 use nitori_hetero::{
     list::Concat,
@@ -271,9 +271,28 @@ fn extended_control_projects_each_field_storage_and_retains_borrows() {
 fn https_requires_an_authority_when_constructing_the_semantic_target() {
     assert_eq!(
         extended(false).into_control(None),
-        Err(MissingAuthorityError)
+        Err(TargetUriError::MissingAuthority {
+            source: MissingAuthorityError,
+        })
     );
     assert!(extended(true).into_control(None).is_ok());
+}
+
+#[test]
+fn https_requires_a_path_when_constructing_the_semantic_target() {
+    let mut request = extended(true);
+    request.path.value = PathAndQuery::EMPTY;
+    assert_eq!(
+        request.into_control(None),
+        Err(TargetUriError::EmptyPath {
+            source: EmptyPathError,
+        })
+    );
+    let mut request = extended(true);
+    request.path.value = PathAndQuery::EMPTY;
+    request.scheme.value = Scheme::from_static("coap").unwrap();
+    let control = request.into_control(None).unwrap();
+    assert!(control.target().path_and_query.value.is_empty());
 }
 
 #[test]

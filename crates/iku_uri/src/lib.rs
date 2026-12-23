@@ -10,7 +10,8 @@
 //! - [`Authority`]: a host ([`Host`]) and an optional port, without userinfo
 //!   (RFC 9110 §4.2.4).
 //! - [`PathAndQuery`]: an absolute path and an optional query, as HTTP/2 and
-//!   HTTP/3 carry them in `:path` and HTTP/1.1 in the origin form.
+//!   HTTP/3 carry them in `:path` and HTTP/1.1 in the origin form, or the
+//!   empty path that a URI of a scheme other than `http` and `https` can have.
 //!
 //! The package does not use the standard library; it needs `alloc`.
 //!
