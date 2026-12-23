@@ -12,12 +12,12 @@ cargo-fuzz = true
 resolver = "3"
 
 [dependencies]
-nitori_bytes = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "5a261953b4ff3359db2c103c231d0463b9ed9578", default-features = false }
-nitori_call = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "5a261953b4ff3359db2c103c231d0463b9ed9578", default-features = false }
-nitori_codec = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "5a261953b4ff3359db2c103c231d0463b9ed9578", default-features = false }
-nitori_hetero = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "5a261953b4ff3359db2c103c231d0463b9ed9578", default-features = false }
-nitori_io = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "5a261953b4ff3359db2c103c231d0463b9ed9578", default-features = false }
-sakuya_var_int = { version = "0.0.0", git = "https://github.com/opengensokyonet/sakuya", rev = "a3f817d7b67e3bb70020f02af8e0499f468f50b2" }
+nitori_bytes = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "eb99597c6170c825531f54c0dcca5c64ef17e676", default-features = false }
+nitori_call = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "eb99597c6170c825531f54c0dcca5c64ef17e676", default-features = false }
+nitori_codec = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "eb99597c6170c825531f54c0dcca5c64ef17e676", default-features = false }
+nitori_hetero = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "eb99597c6170c825531f54c0dcca5c64ef17e676", default-features = false }
+nitori_io = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "eb99597c6170c825531f54c0dcca5c64ef17e676", default-features = false }
+sakuya_var_int = { version = "0.0.0", git = "https://github.com/opengensokyonet/sakuya", rev = "a903e9f2693ebed0d60f65b396763c8c0adde34a" }
 iku_capsule = { path = "../../crates/iku_capsule" }
 iku_pseudo_headers = { path = "../../crates/iku_pseudo_headers" }
 iku_pseudo_headers_extended_connect = { path = "../../crates/iku_pseudo_headers_extended_connect" }
