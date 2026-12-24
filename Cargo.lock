@@ -249,7 +249,7 @@ dependencies = [
 [[package]]
 name = "sakuya_var_int"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/sakuya?rev=379b9b251f78094f066ec4ab9541e2791545536a#379b9b251f78094f066ec4ab9541e2791545536a"
+source = "git+https://github.com/opengensokyonet/sakuya?rev=4d2e5e02c5d823d08ba9a2bcbf865f7219e156f1#4d2e5e02c5d823d08ba9a2bcbf865f7219e156f1"
 dependencies = [
  "bytes",
  "nitori_call",
