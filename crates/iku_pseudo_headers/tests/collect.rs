@@ -343,3 +343,172 @@ fn markers_with_the_same_value_type_keep_distinct_slots_and_error_positions() {
     assert_eq!(fields.get::<MethodField, _>().unwrap().value, Method::POST);
     assert!(fields.get::<AnotherMethod, _>().is_none());
 }
+
+#[test]
+fn rejects_unknown_pseudo_header_names() {
+    // RFC 9113 §8.3, RFC 9114 §4.3: undefined pseudo-headers make the message malformed.
+    let mut request = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request).unwrap();
+    request
+        .read_field(
+            0,
+            b":method",
+            Bytes::from_static(b"GET"),
+            FieldIndexing::Allow,
+        )
+        .unwrap();
+    for (line, name) in [
+        (1, b":unknown".as_slice()),
+        (2, b":protocol"),
+        (3, b"host"),
+        (4, b""),
+    ] {
+        let error = request
+            .read_field(
+                line,
+                name,
+                Bytes::from_static(b"value"),
+                FieldIndexing::Never,
+            )
+            .unwrap_err();
+        assert_eq!(error.line(), line);
+        assert!(matches!(
+            error,
+            ReadPseudoHeaderError::Unknown {
+                line: reported_line,
+                name: reported_name,
+            } if reported_line == line && reported_name.as_ref() == name
+        ));
+    }
+    assert_eq!(request.get::<MethodField, _>().unwrap().value, Method::GET);
+
+    let mut response =
+        PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Response).unwrap();
+    let error = response
+        .read_field(
+            0,
+            b":unknown",
+            Bytes::from_static(b"200"),
+            FieldIndexing::Allow,
+        )
+        .unwrap_err();
+    assert_eq!(error.line(), 0);
+    assert!(matches!(
+        error,
+        ReadPseudoHeaderError::Unknown {
+            line: 0,
+            name,
+        } if name.as_ref() == b":unknown"
+    ));
+}
+
+#[test]
+fn rejects_uppercase_pseudo_header_names() {
+    // RFC 9113 §8.2.1, §8.3; RFC 9114 §4.2, §4.3: pseudo-header names must be lowercase.
+    let mut request = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request).unwrap();
+    for (line, (name, value)) in [
+        (b":METHOD".as_slice(), b"GET".as_slice()),
+        (b":Scheme", b"https"),
+        (b":Authority", b"example.com"),
+        (b":Path", b"/"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let error = request
+            .read_field(line, name, Bytes::from_static(value), FieldIndexing::Allow)
+            .unwrap_err();
+        assert_eq!(error.line(), line);
+        assert!(matches!(
+            error,
+            ReadPseudoHeaderError::Unknown {
+                line: reported_line,
+                name: reported_name,
+            } if reported_line == line && reported_name.as_ref() == name
+        ));
+    }
+    // Rejected uppercase names do not occupy or mark the lowercase slots.
+    request
+        .read_field(
+            4,
+            b":method",
+            Bytes::from_static(b"GET"),
+            FieldIndexing::Allow,
+        )
+        .unwrap();
+    assert_eq!(request.get::<MethodField, _>().unwrap().value, Method::GET);
+
+    let mut response =
+        PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Response).unwrap();
+    for (line, name) in [(0, b":STATUS".as_slice()), (1, b":Status")] {
+        let error = response
+            .read_field(line, name, Bytes::from_static(b"200"), FieldIndexing::Allow)
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            ReadPseudoHeaderError::Unknown {
+                line: reported_line,
+                name: reported_name,
+            } if reported_line == line && reported_name.as_ref() == name
+        ));
+    }
+    response
+        .read_field(
+            2,
+            b":status",
+            Bytes::from_static(b"200"),
+            FieldIndexing::Allow,
+        )
+        .unwrap();
+    assert_eq!(response.get::<StatusField, _>().unwrap().value.get(), 200);
+}
+
+#[test]
+fn rejects_status_in_requests_and_other_request_pseudo_headers_in_responses() {
+    // RFC 9113 §8.3, RFC 9114 §4.3: response pseudo-headers are forbidden in
+    // requests, and request pseudo-headers are forbidden in responses.
+    let mut request = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request).unwrap();
+    let error = request
+        .read_field(
+            2,
+            b":status",
+            Bytes::from_static(b"200"),
+            FieldIndexing::Allow,
+        )
+        .unwrap_err();
+    assert_eq!(error.line(), 2);
+    assert!(matches!(
+        error,
+        ReadPseudoHeaderError::WrongKind {
+            line: 2,
+            name: b":status",
+            kind: PseudoHeaderKind::Response,
+            expected: PseudoHeaderKind::Request,
+        }
+    ));
+    assert!(request.get::<StatusField, _>().is_none());
+
+    let mut response =
+        PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Response).unwrap();
+    for (line, (name, value)) in [
+        (b":scheme".as_slice(), b"https".as_slice()),
+        (b":authority", b"example.com"),
+        (b":path", b"/"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let error = response
+            .read_field(line, name, Bytes::from_static(value), FieldIndexing::Allow)
+            .unwrap_err();
+        assert_eq!(error.line(), line);
+        assert!(matches!(
+            error,
+            ReadPseudoHeaderError::WrongKind {
+                line: reported_line,
+                name: reported_name,
+                kind: PseudoHeaderKind::Request,
+                expected: PseudoHeaderKind::Response,
+            } if reported_line == line && reported_name == name
+        ));
+    }
+}
