@@ -366,3 +366,104 @@ fn remove_connection_specific_preserves_indexing_of_kept_lines() {
         ]
     );
 }
+
+#[test]
+fn remove_connection_specific_does_not_swallow_options_after_unterminated_quote() {
+    let mut fields = section(&[
+        ("connection", "\"bad, x-hop, x-hop-2"),
+        ("x-hop", "secret"),
+        ("x-hop-2", "secret2"),
+        ("host", "example.com"),
+    ]);
+    remove_connection_specific(&mut fields);
+    assert_eq!(names(&fields), names_of(&["host"]));
+}
+
+#[test]
+fn remove_connection_specific_does_not_swallow_options_after_embedded_quote() {
+    let mut fields = section(&[
+        ("connection", "a\"b, x-hop"),
+        ("x-hop", "secret"),
+        ("host", "example.com"),
+    ]);
+    remove_connection_specific(&mut fields);
+    assert_eq!(names(&fields), names_of(&["host"]));
+}
+
+#[test]
+fn remove_connection_specific_does_not_swallow_options_inside_paired_quotes() {
+    let mut fields = section(&[
+        ("connection", "\"a, x-hop, b\", y"),
+        ("x-hop", "secret"),
+        ("y", "drop"),
+        ("host", "example.com"),
+    ]);
+    remove_connection_specific(&mut fields);
+    assert_eq!(names(&fields), names_of(&["host"]));
+
+    // A trailing quote makes `x-hop"` a non-token member, so it does not strip
+    // `x-hop`, while `y` after the comma is still stripped.
+    let mut trailing = section(&[
+        ("connection", "\"a, x-hop\", y"),
+        ("x-hop", "secret"),
+        ("y", "drop"),
+        ("host", "example.com"),
+    ]);
+    remove_connection_specific(&mut trailing);
+    assert_eq!(names(&trailing), names_of(&["x-hop", "host"]));
+}
+
+#[test]
+fn options_counts_line_and_member_indices_across_quotes_and_empty_members() {
+    let fields = section(&[
+        ("connection", "\"bad, \tx-hop\t , , a\"b"),
+        ("host", "example.com"),
+        ("connection", "\"a, x-hop\", y"),
+    ]);
+    let got = collect(&fields);
+    assert_eq!(got.len(), 6);
+
+    let err0 = got[0].clone().unwrap_err();
+    assert_eq!((err0.line(), err0.member()), (0, 0));
+    assert_eq!(
+        (
+            err0.character_error().index(),
+            err0.character_error().byte()
+        ),
+        (0, b'"')
+    );
+
+    assert_eq!(got[1], Ok(token("x-hop")));
+
+    let err2 = got[2].clone().unwrap_err();
+    assert_eq!((err2.line(), err2.member()), (0, 2));
+    assert_eq!(
+        (
+            err2.character_error().index(),
+            err2.character_error().byte()
+        ),
+        (1, b'"')
+    );
+
+    let err3 = got[3].clone().unwrap_err();
+    assert_eq!((err3.line(), err3.member()), (1, 0));
+    assert_eq!(
+        (
+            err3.character_error().index(),
+            err3.character_error().byte()
+        ),
+        (0, b'"')
+    );
+
+    let err4 = got[4].clone().unwrap_err();
+    assert_eq!((err4.line(), err4.member()), (1, 1));
+    assert_eq!(
+        (
+            err4.character_error().index(),
+            err4.character_error().byte()
+        ),
+        (5, b'"')
+    );
+
+    assert_eq!(got[5], Ok(token("y")));
+}

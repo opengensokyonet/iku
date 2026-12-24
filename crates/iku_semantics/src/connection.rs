@@ -9,7 +9,7 @@
 //! [RFC 9113 §8.2.2]: https://www.rfc-editor.org/rfc/rfc9113.html#section-8.2.2
 //! [RFC 9114 §4.2]: https://www.rfc-editor.org/rfc/rfc9114.html#section-4.2
 
-use crate::field::list::members;
+use crate::chars::is_whitespace;
 use crate::field::{Field, FieldName, FieldSection};
 use crate::token::{self, InvalidTokenCharacterError, Token};
 use alloc::vec::Vec;
@@ -56,7 +56,12 @@ pub fn options<L: Field<ValueData = Bytes>>(
     lines.enumerate().flat_map(|(line_index, line)| {
         let bytes = line.value().clone().into_bytes();
         // A member is never empty, so only its characters need checking.
-        members(line.value().as_bytes())
+        // Do not use `crate::field::list::members`: `Connection` is
+        // `#connection-option` where `connection-option = token` (RFC 9110
+        // §7.6.1), which has no `quoted-string` production. Treating `"` as
+        // starting a quoted string would swallow commas after a malformed
+        // member and let `remove_connection_specific` miss later options.
+        split_connection_options(line.value().as_bytes())
             .enumerate()
             .map(move |(position, member)| {
                 token::check_characters(member)
@@ -67,6 +72,33 @@ pub fn options<L: Field<ValueData = Bytes>>(
                     })
             })
     })
+}
+
+/// Splits a `Connection` field value at commas, trims leading and trailing
+/// OWS (`SP` / `HTAB`), and skips empty members without parsing quoted strings.
+fn split_connection_options(value: &[u8]) -> impl Iterator<Item = &[u8]> {
+    value
+        .split(|&byte| byte == b',')
+        .map(trim_ows)
+        .filter(|member| !member.is_empty())
+}
+
+fn trim_ows(mut bytes: &[u8]) -> &[u8] {
+    while let Some((&first, rest)) = bytes.split_first() {
+        if is_whitespace(first) {
+            bytes = rest;
+        } else {
+            break;
+        }
+    }
+    while let Some((&last, rest)) = bytes.split_last() {
+        if is_whitespace(last) {
+            bytes = rest;
+        } else {
+            break;
+        }
+    }
+    bytes
 }
 
 /// Removes the connection-specific fields from `fields`, as an intermediary
