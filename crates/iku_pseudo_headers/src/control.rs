@@ -12,8 +12,8 @@ use iku_semantics::{
         RequestControl, RequestControlError,
     },
     target::{
-        EmptyPathError, IndexedAsteriskTarget, IndexedTargetUri, MissingAuthorityError,
-        TargetUriError,
+        DoubleSlashPathError, EmptyPathError, IndexedAsteriskTarget, IndexedTargetUri,
+        MissingAuthorityError, TargetUriError,
     },
 };
 use iku_uri::Authority;
@@ -189,6 +189,12 @@ pub enum IntoRequestControlError {
         /// The path of the target is empty.
         source: EmptyPathError,
     },
+    /// A target without an authority has a path starting with `//`.
+    #[snafu(display("cannot construct the request target"))]
+    DoubleSlashPath {
+        /// The path starts with two slashes without an authority.
+        source: DoubleSlashPathError,
+    },
     /// The method and the target do not agree.
     #[snafu(display("cannot construct request control data"))]
     InvalidRequestControl {
@@ -202,6 +208,7 @@ impl From<TargetUriError> for IntoRequestControlError {
         match error {
             TargetUriError::MissingAuthority { source } => Self::MissingAuthority { source },
             TargetUriError::EmptyPath { source } => Self::EmptyPath { source },
+            TargetUriError::DoubleSlashPath { source } => Self::DoubleSlashPath { source },
         }
     }
 }

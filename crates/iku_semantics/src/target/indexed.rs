@@ -2,7 +2,7 @@
 
 use super::{
     AsteriskTarget, IndexedAsteriskTargetRef, IndexedTargetUriRef, MissingAuthorityError,
-    TargetUri, TargetUriError, check_authority, check_path,
+    TargetUri, TargetUriError, check_authority, check_target_uri,
 };
 use crate::field::{FieldIndexing, WithIndexing};
 use crate::head::{IntoOwnedIndexing, IntoPlain};
@@ -30,14 +30,18 @@ impl<S: AsBuf, A: AsBuf, P: AsBuf> IndexedTargetUri<S, A, P> {
     /// # Errors
     ///
     /// [`TargetUriError`] if an HTTP or HTTPS target lacks an authority or has
-    /// an empty path.
+    /// an empty path, or if a target without an authority has a path starting
+    /// with `//`.
     pub fn new(
         scheme: WithIndexing<Scheme<S>>,
         authority: Option<WithIndexing<Authority<A>>>,
         path_and_query: WithIndexing<PathAndQuery<P>>,
     ) -> Result<Self, TargetUriError> {
-        check_authority(&scheme.value, authority.as_ref().map(|a| &a.value))?;
-        check_path(&scheme.value, &path_and_query.value)?;
+        check_target_uri(
+            &scheme.value,
+            authority.as_ref().map(|a| &a.value),
+            &path_and_query.value,
+        )?;
         Ok(Self {
             scheme,
             authority,

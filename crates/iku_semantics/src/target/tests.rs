@@ -10,6 +10,9 @@ const MISSING_AUTHORITY: TargetUriError = TargetUriError::MissingAuthority {
 const EMPTY_PATH: TargetUriError = TargetUriError::EmptyPath {
     source: EmptyPathError,
 };
+const DOUBLE_SLASH_PATH: TargetUriError = TargetUriError::DoubleSlashPath {
+    source: DoubleSlashPathError,
+};
 
 fn authority(text: &str) -> Authority {
     Authority::new(text.as_bytes()).unwrap()
@@ -105,6 +108,14 @@ fn target_uri_errors_display_as_their_rule() {
     assert_eq!(
         alloc::format!("{EMPTY_PATH}"),
         "an http or https target URI has an empty path"
+    );
+    assert_eq!(
+        alloc::format!("{DOUBLE_SLASH_PATH}"),
+        alloc::format!("{DoubleSlashPathError}")
+    );
+    assert_eq!(
+        alloc::format!("{DoubleSlashPathError}"),
+        "a target URI without an authority has a path starting with //"
     );
 }
 
@@ -428,6 +439,180 @@ fn segmented_http_scheme_requires_an_authority() {
             None::<WithIndexing<Authority<&[u8]>>>,
             FieldIndexing::Allow,
         ),
+        Err(MissingAuthorityError)
+    );
+}
+
+#[test]
+fn target_uri_without_authority_rejects_a_double_slash_path() {
+    // RFC 3986 §3, §3.3.
+    let scheme = Scheme::from_static("foo").unwrap();
+    for rejected in ["//", "//evil.com/secret?k=1", "//?q=1"] {
+        let pq = path(rejected);
+        assert_eq!(
+            TargetUri::new(scheme.clone(), None::<Authority>, pq.clone()),
+            Err(DOUBLE_SLASH_PATH)
+        );
+        assert_eq!(
+            IndexedTargetUri::new(
+                WithIndexing {
+                    value: scheme.clone(),
+                    indexing: FieldIndexing::Allow,
+                },
+                None::<WithIndexing<Authority>>,
+                WithIndexing {
+                    value: pq,
+                    indexing: FieldIndexing::Never,
+                },
+            ),
+            Err(DOUBLE_SLASH_PATH)
+        );
+    }
+
+    for allowed in ["", "/", "/a", "/a//b", "/?//"] {
+        let pq = path(allowed);
+        assert!(TargetUri::new(scheme.clone(), None::<Authority>, pq.clone()).is_ok());
+        assert!(
+            IndexedTargetUri::new(
+                WithIndexing {
+                    value: scheme.clone(),
+                    indexing: FieldIndexing::Allow,
+                },
+                None::<WithIndexing<Authority>>,
+                WithIndexing {
+                    value: pq,
+                    indexing: FieldIndexing::Allow,
+                },
+            )
+            .is_ok()
+        );
+    }
+}
+
+#[test]
+fn segmented_double_slash_path_without_authority_is_rejected_across_chunks() {
+    let scheme = Scheme::from_static("foo").unwrap();
+    for (first, second) in [(b"/".as_slice(), b"/evil".as_slice()), (b"", b"//evil")] {
+        let plain_path = PathAndQuery::new(Segmented(first, second)).unwrap();
+        assert_eq!(
+            TargetUri::new(scheme.clone(), None::<Authority<&[u8]>>, plain_path),
+            Err(DOUBLE_SLASH_PATH)
+        );
+        let indexed_path = PathAndQuery::new(Segmented(first, second)).unwrap();
+        assert_eq!(
+            IndexedTargetUri::new(
+                WithIndexing {
+                    value: scheme.clone(),
+                    indexing: FieldIndexing::NoInsert,
+                },
+                None::<WithIndexing<Authority<&[u8]>>>,
+                WithIndexing {
+                    value: indexed_path,
+                    indexing: FieldIndexing::Never,
+                },
+            ),
+            Err(DOUBLE_SLASH_PATH)
+        );
+    }
+
+    for (first, second) in [(b"/".as_slice(), b"a".as_slice()), (b"/", b"?//")] {
+        let plain_path = PathAndQuery::new(Segmented(first, second)).unwrap();
+        assert!(TargetUri::new(scheme.clone(), None::<Authority<&[u8]>>, plain_path).is_ok());
+        let indexed_path = PathAndQuery::new(Segmented(first, second)).unwrap();
+        assert!(
+            IndexedTargetUri::new(
+                WithIndexing {
+                    value: scheme.clone(),
+                    indexing: FieldIndexing::Allow,
+                },
+                None::<WithIndexing<Authority<&[u8]>>>,
+                WithIndexing {
+                    value: indexed_path,
+                    indexing: FieldIndexing::Allow,
+                },
+            )
+            .is_ok()
+        );
+    }
+
+    let with_authority = PathAndQuery::new(Segmented(b"/", b"/a")).unwrap();
+    assert!(
+        TargetUri::new(
+            scheme,
+            Some(Authority::from_data(b"example.com".as_slice()).unwrap()),
+            with_authority,
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn double_slash_path_remains_allowed_with_authority_and_leaves_http_and_asterisk_unchanged() {
+    for scheme in [
+        Scheme::HTTP,
+        Scheme::HTTPS,
+        Scheme::from_static("foo").unwrap(),
+    ] {
+        let auth = authority("example.com");
+        let pq = path("//a");
+        assert!(TargetUri::new(scheme.clone(), Some(auth.clone()), pq.clone()).is_ok());
+        assert!(
+            IndexedTargetUri::new(
+                WithIndexing {
+                    value: scheme,
+                    indexing: FieldIndexing::Allow,
+                },
+                Some(WithIndexing {
+                    value: auth,
+                    indexing: FieldIndexing::Allow,
+                }),
+                WithIndexing {
+                    value: pq,
+                    indexing: FieldIndexing::Allow,
+                },
+            )
+            .is_ok()
+        );
+    }
+
+    // Without an authority on http/https, MissingAuthority still takes precedence.
+    for scheme in [Scheme::HTTP, Scheme::HTTPS] {
+        assert_eq!(
+            TargetUri::new(scheme.clone(), None::<Authority>, path("//a")),
+            Err(MISSING_AUTHORITY)
+        );
+        assert_eq!(
+            IndexedTargetUri::new(
+                WithIndexing {
+                    value: scheme,
+                    indexing: FieldIndexing::Allow,
+                },
+                None::<WithIndexing<Authority>>,
+                WithIndexing {
+                    value: path("//a"),
+                    indexing: FieldIndexing::Allow,
+                },
+            ),
+            Err(MISSING_AUTHORITY)
+        );
+    }
+
+    // OPTIONS * has no path component and keeps its existing authority checks.
+    let other = Scheme::from_static("foo").unwrap();
+    assert!(AsteriskTarget::new(other.clone(), None::<Authority>).is_ok());
+    assert!(
+        IndexedAsteriskTarget::new(
+            WithIndexing {
+                value: other,
+                indexing: FieldIndexing::Allow,
+            },
+            None::<WithIndexing<Authority>>,
+            FieldIndexing::Allow,
+        )
+        .is_ok()
+    );
+    assert_eq!(
+        AsteriskTarget::new(Scheme::HTTPS, None::<Authority>),
         Err(MissingAuthorityError)
     );
 }

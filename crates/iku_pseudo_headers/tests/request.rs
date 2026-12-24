@@ -1,13 +1,18 @@
 use bytes::Bytes;
 use iku_pseudo_headers::{
-    MethodField, MissingStatusError, Part, PseudoHeaderCollector, PseudoHeaderKind,
-    PseudoHeadersPart, RequestPseudoHeaders, RequestPseudoHeadersError, StatusField, Uniform,
+    IntoRequestControlError, MethodField, MissingStatusError, Part, PseudoHeaderCollector,
+    PseudoHeaderKind, PseudoHeadersPart, RequestPseudoHeaders, RequestPseudoHeadersError,
+    StatusField, Uniform,
 };
 use iku_semantics::{
-    field::FieldIndexing::{self, Allow, Never, NoInsert},
+    field::{
+        FieldIndexing::{self, Allow, Never, NoInsert},
+        WithIndexing,
+    },
     head::RequestControlError,
-    target::EmptyPathError,
+    target::{DoubleSlashPathError, EmptyPathError, MissingAuthorityError},
 };
+use iku_uri::Authority;
 use nitori_hetero::list::List;
 
 type Fields = <Part as PseudoHeadersPart>::Fields;
@@ -256,4 +261,37 @@ fn response_requires_status_and_retains_its_policy() {
 
     let empty = PseudoHeaderCollector::<ResponseFields>::new(PseudoHeaderKind::Response).unwrap();
     assert!(matches!(Part::response(empty), Err(MissingStatusError)));
+}
+
+#[test]
+fn from_fields_defers_double_slash_path_without_authority_to_into_control() {
+    const FOO: Field<'static> = (":scheme", "foo", Allow);
+    const DOUBLE_SLASH: Field<'static> = (":path", "//evil.com/a", Never);
+    let host = || WithIndexing {
+        value: Authority::new(b"example.org").unwrap(),
+        indexing: Allow,
+    };
+
+    // Without :authority, from_fields preserves the request so a Host header
+    // can still supply the authority; into_control rejects it when none does.
+    let parsed = Part::request(collect(&[GET, FOO, DOUBLE_SLASH])).unwrap();
+    assert_eq!(
+        parsed.into_control(None),
+        Err(IntoRequestControlError::DoubleSlashPath {
+            source: DoubleSlashPathError,
+        })
+    );
+    let parsed = Part::request(collect(&[GET, FOO, DOUBLE_SLASH])).unwrap();
+    assert!(parsed.into_control(Some(host())).is_ok());
+
+    // An https request using Host instead of :authority can carry a // path.
+    let parsed = Part::request(collect(&[GET, HTTPS, DOUBLE_SLASH])).unwrap();
+    assert!(parsed.into_control(Some(host())).is_ok());
+    let parsed = Part::request(collect(&[GET, HTTPS, DOUBLE_SLASH])).unwrap();
+    assert_eq!(
+        parsed.into_control(None),
+        Err(IntoRequestControlError::MissingAuthority {
+            source: MissingAuthorityError,
+        })
+    );
 }

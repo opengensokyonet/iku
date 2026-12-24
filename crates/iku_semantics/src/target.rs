@@ -9,7 +9,7 @@ pub use view::{
     IndexedTargetUriRef, TargetUriRef,
 };
 
-use bytes::Bytes;
+use bytes::{Buf, Bytes};
 use core::{fmt, hash::Hash};
 use iku_uri::{Authority, PathAndQuery, Scheme};
 use nitori_bytes::AsBuf;
@@ -73,8 +73,10 @@ impl<S: AsBuf, A: AsBuf, P: AsBuf> Hash for RequestTarget<S, A, P> {
 /// An `http` or `https` URI has an authority (§4.2.1, §4.2.2). Its path can be
 /// left out, which means `/` (§4.2.3), but here it is written `/`, as `:path`
 /// requires ([RFC 9113] §8.3.1, [RFC 9114] §4.3.1). A URI of another scheme can
-/// lack an authority, and its path can be empty.
+/// lack an authority, and its path can be empty; without an authority, the path
+/// cannot begin with `//` ([RFC 3986] §3, §3.3).
 ///
+/// [RFC 3986]: https://www.rfc-editor.org/rfc/rfc3986.html
 /// [RFC 9113]: https://www.rfc-editor.org/rfc/rfc9113.html
 /// [RFC 9114]: https://www.rfc-editor.org/rfc/rfc9114.html
 #[derive(Clone)]
@@ -92,14 +94,14 @@ impl<S: AsBuf, A: AsBuf, P: AsBuf> TargetUri<S, A, P> {
     /// # Errors
     ///
     /// [`TargetUriError`] if the scheme is `http` or `https` and there is no
-    /// authority or the path is empty.
+    /// authority or the path is empty, or if there is no authority and the
+    /// path starts with `//`.
     pub fn new(
         scheme: Scheme<S>,
         authority: Option<Authority<A>>,
         path_and_query: PathAndQuery<P>,
     ) -> Result<Self, TargetUriError> {
-        check_authority(&scheme, authority.as_ref())?;
-        check_path(&scheme, &path_and_query)?;
+        check_target_uri(&scheme, authority.as_ref(), &path_and_query)?;
         Ok(Self {
             scheme,
             authority,
@@ -194,6 +196,12 @@ pub enum TargetUriError {
         /// The rule.
         source: EmptyPathError,
     },
+    /// There is no authority, and the path starts with `//`.
+    #[snafu(transparent)]
+    DoubleSlashPath {
+        /// The rule.
+        source: DoubleSlashPathError,
+    },
 }
 
 /// An `http` or `https` URI has no authority (RFC 9110 §4.2.1, §4.2.2).
@@ -212,6 +220,28 @@ pub struct MissingAuthorityError;
 #[snafu(display("an http or https target URI has an empty path"))]
 pub struct EmptyPathError;
 
+/// A target URI without an authority has a path starting with `//`
+/// ([RFC 3986] §3, §3.3).
+///
+/// Without an authority, a leading `//` would be parsed as an authority
+/// delimiter if the URI were written out.
+///
+/// [RFC 3986]: https://www.rfc-editor.org/rfc/rfc3986.html
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snafu)]
+#[snafu(display("a target URI without an authority has a path starting with //"))]
+pub struct DoubleSlashPathError;
+
+fn check_target_uri<S: AsBuf, A: AsBuf, P: AsBuf>(
+    scheme: &Scheme<S>,
+    authority: Option<&Authority<A>>,
+    path_and_query: &PathAndQuery<P>,
+) -> Result<(), TargetUriError> {
+    check_authority(scheme, authority)?;
+    check_path(scheme, path_and_query)?;
+    check_path_without_authority(authority, path_and_query)?;
+    Ok(())
+}
+
 fn check_authority<S: AsBuf, A: AsBuf>(
     scheme: &Scheme<S>,
     authority: Option<&Authority<A>>,
@@ -228,6 +258,20 @@ fn check_path<S: AsBuf, P: AsBuf>(
 ) -> Result<(), EmptyPathError> {
     if path_and_query.is_empty() && scheme.is_http_or_https() {
         return EmptyPathSnafu.fail();
+    }
+    Ok(())
+}
+
+fn check_path_without_authority<A: AsBuf, P: AsBuf>(
+    authority: Option<&Authority<A>>,
+    path_and_query: &PathAndQuery<P>,
+) -> Result<(), DoubleSlashPathError> {
+    if authority.is_some() {
+        return Ok(());
+    }
+    let mut bytes = path_and_query.as_buf();
+    if bytes.remaining() >= 2 && bytes.get_u8() == b'/' && bytes.get_u8() == b'/' {
+        return DoubleSlashPathSnafu.fail();
     }
     Ok(())
 }

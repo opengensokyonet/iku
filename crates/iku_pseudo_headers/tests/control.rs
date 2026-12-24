@@ -10,7 +10,7 @@ use iku_semantics::{
     host::{HostField, HostKey},
     method::Method,
     status::StatusCode,
-    target::{EmptyPathError, MissingAuthorityError},
+    target::{DoubleSlashPathError, EmptyPathError, MissingAuthorityError},
 };
 use iku_uri::{Authority, PathAndQuery, Scheme};
 use nitori_hetero::sum::Sum3;
@@ -263,6 +263,31 @@ fn an_empty_path_is_kept_or_retains_the_target_error() {
         }
     );
     assert!(error.source().unwrap().is::<EmptyPathError>());
+}
+
+#[test]
+fn double_slash_path_without_authority_retains_the_target_error() {
+    let make = |authority| -> RequestPseudoHeaders {
+        RequestPseudoHeaders::Standard {
+            method: marked(Method::GET, Allow),
+            scheme: marked(Scheme::from_static("foo").unwrap(), Allow),
+            authority,
+            path: marked(PathAndQuery::from_static("//a").unwrap(), Never),
+        }
+    };
+
+    let error = make(None).into_control(None).unwrap_err();
+    assert_eq!(
+        error,
+        IntoRequestControlError::DoubleSlashPath {
+            source: DoubleSlashPathError,
+        }
+    );
+    assert!(error.source().unwrap().is::<DoubleSlashPathError>());
+
+    let host = authority(b"example.org", Allow);
+    assert_round_trip(&make(None).into_control(Some(host.clone())).unwrap());
+    assert_round_trip(&make(Some(host)).into_control(None).unwrap());
 }
 
 #[test]

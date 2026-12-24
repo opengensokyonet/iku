@@ -16,7 +16,7 @@ use iku_semantics::{
     },
     host::HostField,
     method::Method,
-    target::{EmptyPathError, MissingAuthorityError, TargetUriError},
+    target::{DoubleSlashPathError, EmptyPathError, MissingAuthorityError, TargetUriError},
 };
 use iku_semantics_extended_connect::IndexedExtendedConnect;
 use iku_uri::{Authority, PathAndQuery, Scheme};
@@ -293,6 +293,23 @@ fn https_requires_a_path_when_constructing_the_semantic_target() {
     request.scheme.value = Scheme::from_static("coap").unwrap();
     let control = request.into_control(None).unwrap();
     assert!(control.target().path_and_query.value.is_empty());
+}
+
+#[test]
+fn double_slash_path_without_authority_is_rejected_when_constructing_the_semantic_target() {
+    let make = || {
+        let mut request = extended(false);
+        request.scheme.value = Scheme::from_static("coap").unwrap();
+        request.path.value = PathAndQuery::from_static("//a").unwrap();
+        request
+    };
+    assert_eq!(
+        make().into_control(None),
+        Err(TargetUriError::DoubleSlashPath {
+            source: DoubleSlashPathError,
+        })
+    );
+    assert!(make().into_control(Some(host())).is_ok());
 }
 
 #[test]

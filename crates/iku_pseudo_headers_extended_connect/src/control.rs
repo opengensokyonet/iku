@@ -34,7 +34,8 @@ where
     /// # Errors
     ///
     /// Returns [`TargetUriError`] when the target URI requires an authority and
-    /// neither source provides one, or requires a path and it is empty.
+    /// neither source provides one, requires a path and it is empty, or has no
+    /// authority with a path starting with `//`.
     pub fn into_control(
         self,
         host: Option<WithIndexing<Authority<Data<AuthorityField, S>>>>,
