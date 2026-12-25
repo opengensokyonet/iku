@@ -11,9 +11,8 @@
 //!
 //! [`WebTransportCapsuleType`] lists the capsule types that the two drafts
 //! register, as the union of their code points; the capsule header itself is
-//! [`iku_capsule::CapsuleHeader`]. The values of two of them are read and
-//! written here, the two that HTTP/3 uses on the CONNECT stream and that
-//! the other types do not need:
+//! [`iku_capsule::CapsuleHeader`]. The values of the capsules that HTTP/3 uses
+//! on the CONNECT stream are read and written here:
 //!
 //! - [`CloseSession`] is WT_CLOSE_SESSION (HTTP/3 §6): a 32-bit application
 //!   error code and a UTF-8 message of at most 1024 bytes, which takes up the
@@ -21,10 +20,13 @@
 //!   capsule before the value is read, [`read_close_session`] reads the
 //!   value and [`write_close_session_value`] writes it.
 //! - [`DrainSession`] is WT_DRAIN_SESSION (HTTP/3 §4.7): an empty value.
+//! - [`MaxData`], [`MaxStreams`], [`DataBlocked`] and [`StreamsBlocked`] are
+//!   the flow control capsules (HTTP/3 §5.6): one integer each. They are
+//!   payloads of [`iku_capsule::Capsule`], which checks that the integer takes
+//!   up the whole value.
 //!
-//! The values of the other types, including the flow control capsules and the
-//! capsules of WebTransport over HTTP/2, are not read here. A capsule whose
-//! type is not one of those two is read as any capsule is, with
+//! The values of the other types, the capsules of WebTransport over HTTP/2,
+//! are not read here. Such a capsule is read as any capsule is, with
 //! [`iku_capsule::read_capsule_header`], and its value is read by the one that
 //! knows it or dropped with [`iku_capsule::skip_capsule_value`].
 //!
@@ -68,6 +70,40 @@
 //! assert_eq!(out, wire);
 //! ```
 //!
+//! ## Flow control
+//!
+//! WT_MAX_STREAMS and WT_STREAMS_BLOCKED have a capsule type for each direction
+//! type of streams, so the type is given along with the value:
+//!
+//! ```
+//! use iku_capsule::{Capsule, CapsuleType};
+//! use iku_web_transport::{MaxStreams, StreamCount, WebTransportCapsuleType};
+//! use nitori_codec::prelude::*;
+//! use sakuya_var_int::VarInt;
+//!
+//! let limit = StreamCount::try_from(VarInt::from_u32(100)).unwrap();
+//! let kind = WebTransportCapsuleType::MaxStreamsUnidirectional.capsule_type();
+//! let capsule = Capsule::new(kind, MaxStreams::new(limit)).unwrap();
+//! let mut wire = Vec::new();
+//! wire.sync_encode_unpin(capsule).unwrap();
+//!
+//! let mut input = wire.as_slice();
+//! let read: Capsule<CapsuleType, MaxStreams> = input.sync_decode_unpin().unwrap();
+//! // Decoding accepts any capsule type; the type tells the direction.
+//! assert_eq!(read.header.capsule_type(), kind);
+//! assert_eq!(read.payload.maximum_streams(), limit);
+//! ```
+//!
+//! A session that reads the header first and then picks the value to read limits
+//! the reads with [`iku_capsule::CapsuleHeader::value_limit`]. It has to check
+//! itself that no quota is left after the integer: the value types do not see
+//! the length of the capsule, and bytes left over make it malformed (RFC 9297
+//! §3.3).
+//!
+//! What the limits count, and whether a new one increases the last, is for
+//! the session to track. While flow control is not enabled for a session, it
+//! ignores these capsules (HTTP/3 §5.1).
+//!
 //! # Fields
 //!
 //! [`AvailableProtocolsKey`] (WT-Available-Protocols, a list that the client
@@ -105,6 +141,7 @@ mod available_protocols;
 mod capsule_type;
 mod close_session;
 mod drain_session;
+mod flow_control;
 mod selected_protocol;
 
 pub use available_protocols::{AvailableProtocols, AvailableProtocolsError, AvailableProtocolsKey};
@@ -117,4 +154,8 @@ pub use close_session::{
     read_close_session, write_close_session_value,
 };
 pub use drain_session::{DrainSession, DrainSessionHeaderError, DrainSessionNotEmptyError};
+pub use flow_control::{
+    DataBlocked, DecodeMaximumStreamsError, MaxData, MaxStreams, StreamCount, StreamCountError,
+    StreamsBlocked,
+};
 pub use selected_protocol::{SelectedProtocol, SelectedProtocolError, SelectedProtocolKey};

@@ -35,23 +35,27 @@ pub enum WebTransportCapsuleType {
     StreamFin,
     /// WT_STREAM with FIN clear (0x190B4D3C, HTTP/2 §6.4).
     Stream,
-    /// WT_MAX_DATA (0x190B4D3D, HTTP/3 §5.6.4).
+    /// WT_MAX_DATA (0x190B4D3D, HTTP/3 §5.6.4): see
+    /// [`MaxData`](crate::MaxData).
     MaxData,
     /// WT_MAX_STREAM_DATA (0x190B4D3E, HTTP/2 §6.6).
     MaxStreamData,
-    /// WT_MAX_STREAMS for bidirectional streams (0x190B4D3F, HTTP/3 §5.6.2).
+    /// WT_MAX_STREAMS for bidirectional streams (0x190B4D3F, HTTP/3 §5.6.2):
+    /// see [`MaxStreams`](crate::MaxStreams).
     MaxStreamsBidirectional,
-    /// WT_MAX_STREAMS for unidirectional streams (0x190B4D40, HTTP/3 §5.6.2).
+    /// WT_MAX_STREAMS for unidirectional streams (0x190B4D40, HTTP/3 §5.6.2):
+    /// see [`MaxStreams`](crate::MaxStreams).
     MaxStreamsUnidirectional,
-    /// WT_DATA_BLOCKED (0x190B4D41, HTTP/3 §5.6.5).
+    /// WT_DATA_BLOCKED (0x190B4D41, HTTP/3 §5.6.5): see
+    /// [`DataBlocked`](crate::DataBlocked).
     DataBlocked,
     /// WT_STREAM_DATA_BLOCKED (0x190B4D42, HTTP/2 §6.9).
     StreamDataBlocked,
     /// WT_STREAMS_BLOCKED for bidirectional streams (0x190B4D43, HTTP/3
-    /// §5.6.3).
+    /// §5.6.3): see [`StreamsBlocked`](crate::StreamsBlocked).
     StreamsBlockedBidirectional,
     /// WT_STREAMS_BLOCKED for unidirectional streams (0x190B4D44, HTTP/3
-    /// §5.6.3).
+    /// §5.6.3): see [`StreamsBlocked`](crate::StreamsBlocked).
     StreamsBlockedUnidirectional,
 }
 

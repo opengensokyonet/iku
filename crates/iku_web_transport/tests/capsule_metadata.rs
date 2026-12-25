@@ -5,12 +5,16 @@ use core::{
     pin::{Pin, pin},
     task::{Context, Poll, Waker},
 };
-use iku_capsule::{ReadCapsuleHeaderHostExt, SkipCapsuleValueHostExt, WriteCapsuleHeaderHostExt};
+use iku_capsule::{
+    Capsule, CapsuleType, ReadCapsuleHeaderHostExt, SkipCapsuleValueHostExt,
+    WriteCapsuleHeaderHostExt,
+};
 use iku_web_transport::{
-    CloseSessionHeader, DrainSession, ReadCloseSessionError, ReadCloseSessionHostExt,
+    CloseSessionHeader, DrainSession, MaxStreams, ReadCloseSessionError, ReadCloseSessionHostExt,
     WriteCloseSessionValueError, WriteCloseSessionValueHostExt,
 };
 use nitori_call::family_receiver;
+use nitori_codec::prelude::*;
 use nitori_io::{
     ChunkResult, ChunkSegment, Combine, Read, ReadChunk, ReadSegment, Write, WriteSegment,
 };
@@ -418,5 +422,36 @@ fn resuming_a_short_write_keeps_the_field_options_and_progress() {
                 assert_eq!(options, &range.clone().collect::<Vec<_>>());
             }
         }
+    }
+}
+
+#[test]
+fn a_flow_control_value_uses_its_own_bytes_and_options() {
+    // WT_MAX_STREAMS with a two-byte length and the count 7 in two bytes.
+    let wire = &[0x99, 0x0b, 0x4d, 0x3f, 0x40, 2, 0x40, 7];
+    for position in 0..wire.len() {
+        let mut input = Source {
+            bytes: wire,
+            interruption: Interruption::WaitOnceAt(position),
+            ..Source::default()
+        };
+        let capsule: Capsule<CapsuleType, MaxStreams<Positions>, Positions> =
+            resume_after_wake(input.decode_unpin()).unwrap();
+        assert_eq!(capsule.header.capsule_type.metadata.0, [0, 1, 2, 3]);
+        assert_eq!(capsule.header.length.metadata.0, [4, 5]);
+        assert_eq!(capsule.payload.maximum_streams().get(), 7);
+        assert_eq!(capsule.payload.maximum_streams.metadata.0, [6, 7]);
+
+        // The positions of the bytes that were read are the options now.
+        let mut output = Sink {
+            interruption: Interruption::WaitOnceAt(position),
+            ..Sink::default()
+        };
+        let written = resume_after_wake(output.encode_unpin(capsule)).unwrap();
+        assert_eq!(output.bytes, wire);
+        assert_eq!(written.header.0, [0, 1, 2, 3, 4, 5]);
+        assert_eq!(written.payload.0, [6, 7]);
+        assert_eq!(output.options[4..6], [[4, 5], [4, 5]]);
+        assert_eq!(output.options[6..], [[6, 7], [6, 7]]);
     }
 }

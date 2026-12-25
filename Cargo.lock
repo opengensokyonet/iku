@@ -140,6 +140,7 @@ dependencies = [
  "iku_uri",
  "nitori_bytes",
  "nitori_call",
+ "nitori_codec",
  "nitori_io",
  "sakuya_var_int",
  "snafu",
