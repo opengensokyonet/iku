@@ -1,8 +1,8 @@
 //! Authorities (RFC 3986 §3.2) as HTTP uses them.
 
 use crate::chars::{
-    InvalidPercentEncodingError, check_percent_digits, display_octets, hash_octets, is_sub_delim,
-    is_unreserved, octets_eq,
+    InvalidPercentEncodingError, display_octets, hash_octets, is_sub_delim, is_unreserved,
+    octets_eq, percent_digits,
 };
 use crate::scheme::Scheme;
 use bytes::{Buf, Bytes, buf::IntoIter};
@@ -21,6 +21,10 @@ use snafu::Snafu;
 /// (§4.2.1). The original spelling is retained. Hosts compare ASCII
 /// case-insensitively (RFC 3986 §3.2.2), and ports compare by number.
 /// An empty port is the same as no port (§3.2.3).
+///
+/// The percent-encoded bytes of a registered name are UTF-8. RFC 3986 §3.2.2
+/// allows nothing else to those who produce a URI, and an authority that was
+/// received can be sent on.
 ///
 /// [`AsBuf::as_buf`] borrows the original sequence. [`Authority::to_bytes`]
 /// writes the lowercase host followed by the port in decimal when present.
@@ -317,17 +321,56 @@ fn reg_name_or_ipv4(data: &impl AsBuf, host_len: usize) -> Result<HostKind, Auth
     }
 
     let mut bytes = IntoIter::new(host).enumerate();
+    let mut utf8 = PercentEncodedUtf8::default();
     while let Some((index, byte)) = bytes.next() {
         if byte == b'%' {
-            check_percent_digits(&mut bytes.by_ref().map(|(_, byte)| byte), index)
+            let byte = percent_digits(&mut bytes.by_ref().map(|(_, byte)| byte), index)
                 .map_err(|source| AuthorityError::InvalidPercentEncoding { source })?;
-        } else if !(is_unreserved(byte) || is_sub_delim(byte)) {
+            utf8.push(index, byte)?;
+            continue;
+        }
+        utf8.end()?;
+        if !(is_unreserved(byte) || is_sub_delim(byte)) {
             return Err(AuthorityError::InvalidRegNameCharacter {
                 source: InvalidRegNameCharacterError { index, byte },
             });
         }
     }
+    utf8.end()?;
     Ok(HostKind::RegName)
+}
+
+/// The character whose percent-encoding is being read.
+#[derive(Default)]
+struct PercentEncodedUtf8 {
+    start: usize,
+    bytes: [u8; 4],
+    len: usize,
+}
+
+impl PercentEncodedUtf8 {
+    fn push(&mut self, index: usize, byte: u8) -> Result<(), HostNotUtf8Error> {
+        if self.len == 0 {
+            self.start = index;
+        }
+        self.bytes[self.len] = byte;
+        self.len += 1;
+        match core::str::from_utf8(&self.bytes[..self.len]) {
+            Ok(_) => self.len = 0,
+            // Four bytes are a character or an error, so there is room left.
+            Err(error) if error.error_len().is_none() => {}
+            Err(_) => return self.end(),
+        }
+        Ok(())
+    }
+
+    fn end(&self) -> Result<(), HostNotUtf8Error> {
+        if self.len == 0 {
+            Ok(())
+        } else {
+            HostNotUtf8 { index: self.start }.fail()
+        }
+    }
 }
 
 /// The port number of `digits`, which starts at `start` in the authority.
@@ -448,6 +491,12 @@ pub enum AuthorityError {
         /// Where the `%` is in the authority.
         source: InvalidPercentEncodingError,
     },
+    /// The percent-encoded bytes of a registered name are not UTF-8.
+    #[snafu(transparent)]
+    HostNotUtf8 {
+        /// Where the first of them is.
+        source: HostNotUtf8Error,
+    },
     /// A port holds something other than digits.
     #[snafu(display("a port holds a byte that is not a digit"))]
     InvalidPortCharacter {
@@ -551,6 +600,25 @@ impl InvalidRegNameCharacterError {
     /// The byte.
     pub const fn byte(self) -> u8 {
         self.byte
+    }
+}
+
+/// Percent-encoded bytes in a registered name are not UTF-8, which RFC 3986
+/// §3.2.2 requires of whoever produces the name.
+///
+/// It is constructed only when the check fails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snafu)]
+#[snafu(display("the percent-encoding at {index} in the host is not UTF-8"))]
+#[snafu(context(suffix(false)))]
+pub struct HostNotUtf8Error {
+    index: usize,
+}
+
+impl HostNotUtf8Error {
+    /// Where the percent-encoding of the invalid character starts in the
+    /// authority.
+    pub const fn index(self) -> usize {
+        self.index
     }
 }
 

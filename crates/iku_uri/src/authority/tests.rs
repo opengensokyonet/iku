@@ -570,6 +570,8 @@ fn authority_errors_keep_their_priorities_and_offsets_at_each_split() {
         "h:65536x",
         "h:65536",
         "[2001:DB8::z]:80",
+        "a%F0%9F%98:80",
+        "%C3a%BC:65536",
     ] {
         let expected = err(input);
         let input = input.as_bytes();
@@ -583,4 +585,29 @@ fn authority_errors_keep_their_priorities_and_offsets_at_each_split() {
         panic!("expected an invalid port character");
     };
     assert_eq!((source.index(), source.byte()), (7, b'x'));
+}
+
+#[test]
+fn percent_encoded_host_bytes_are_utf8() {
+    for accepted in ["%C3%BC", "a%F0%9F%98%80b:1", "a%41%2f", "%c3%bc%C3%BC"] {
+        ok(accepted);
+    }
+    for (rejected, index) in [
+        ("Ex%FF.test", 2),
+        ("%C3%28", 0),
+        ("%C3(", 0),
+        ("%C3a%BC", 0),
+        ("%41%FF", 3),
+        ("a%C3", 1),
+        ("a%C3:80", 1),
+        ("%ED%A0%80", 0),
+        ("%41%F0%9F%98", 3),
+        ("%C0%AF", 0),
+    ] {
+        let Err(AuthorityError::HostNotUtf8 { source }) = Authority::new(rejected.as_bytes())
+        else {
+            panic!("{rejected}");
+        };
+        assert_eq!(source.index(), index, "{rejected}");
+    }
 }

@@ -1,7 +1,8 @@
 //! The parts of a URI that HTTP uses, read by the ABNF of RFC 3986.
 //!
 //! An authority here has no userinfo (RFC 9110 §4.2.4) and no empty host
-//! (§4.2.1), and its port fits in 16 bits, as TCP and UDP ports do.
+//! (§4.2.1), and its port fits in 16 bits, as TCP and UDP ports do. What the
+//! percent-encodings of a registered name stand for is UTF-8 (RFC 3986 §3.2.2).
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Host {
@@ -42,6 +43,26 @@ fn is_encoded(bytes: &[u8], plain: impl Fn(u8) -> bool) -> bool {
             _ => return false,
         };
     }
+}
+
+/// The octets that `bytes` stand for, whose percent-encodings are well formed.
+pub fn decoded(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut rest = bytes;
+    while let [byte, tail @ ..] = rest {
+        rest = tail;
+        if *byte == b'%'
+            && let [high, low, tail @ ..] = rest
+        {
+            let digits = [*high, *low];
+            let digits = std::str::from_utf8(&digits).unwrap();
+            out.push(u8::from_str_radix(digits, 16).unwrap());
+            rest = tail;
+        } else {
+            out.push(*byte);
+        }
+    }
+    out
 }
 
 /// §3.1.
@@ -162,7 +183,9 @@ pub fn authority(bytes: &[u8]) -> Option<Authority> {
         // §3.2.2: an IPv4 address takes precedence over a registered name.
         let host = match ipv4(text) {
             Some(address) => Host::Ipv4(address),
-            None if is_encoded(text, |b| is_unreserved(b) || is_sub_delim(b)) => {
+            None if is_encoded(text, |b| is_unreserved(b) || is_sub_delim(b))
+                && std::str::from_utf8(&decoded(text)).is_ok() =>
+            {
                 Host::RegName(text.to_vec())
             }
             None => return None,

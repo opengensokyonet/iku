@@ -36,13 +36,15 @@ impl InvalidPercentEncodingError {
     }
 }
 
-/// Consumes the two hex digits following the percent sign at `index`.
-pub(crate) fn check_percent_digits(
+/// Takes the byte that the two hex digits after the percent sign at `index`
+/// encode.
+pub(crate) fn percent_digits(
     bytes: &mut impl Iterator<Item = u8>,
     index: usize,
-) -> Result<(), InvalidPercentEncodingError> {
-    match (bytes.next(), bytes.next()) {
-        (Some(high), Some(low)) if high.is_ascii_hexdigit() && low.is_ascii_hexdigit() => Ok(()),
+) -> Result<u8, InvalidPercentEncodingError> {
+    let mut digit = || char::from(bytes.next()?).to_digit(16);
+    match (digit(), digit()) {
+        (Some(high), Some(low)) => Ok((high << 4 | low) as u8),
         _ => Err(InvalidPercentEncodingError { index }),
     }
 }
@@ -141,13 +143,10 @@ pub(crate) mod tests {
 
     #[test]
     fn percent_encoding_needs_two_hex_digits() {
-        assert_eq!(
-            check_percent_digits(&mut IntoIter::new(&b"2Fb"[..]), 1),
-            Ok(())
-        );
+        assert_eq!(percent_digits(&mut IntoIter::new(&b"2Fb"[..]), 1), Ok(b'/'));
         for digits in [b"2".as_slice(), b"G0", b"2g"] {
             assert_eq!(
-                check_percent_digits(&mut IntoIter::new(digits), 1)
+                percent_digits(&mut IntoIter::new(digits), 1)
                     .unwrap_err()
                     .index(),
                 1,

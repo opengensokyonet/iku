@@ -2,8 +2,8 @@
 //! §3.4).
 
 use crate::chars::{
-    InvalidPercentEncodingError, check_percent_digits, display_octets, hash_octets, is_sub_delim,
-    is_unreserved, octets_eq,
+    InvalidPercentEncodingError, display_octets, hash_octets, is_sub_delim, is_unreserved,
+    octets_eq, percent_digits,
 };
 use bytes::{Buf as _, Bytes, buf::IntoIter};
 use core::{fmt, hash::Hash};
@@ -77,7 +77,7 @@ impl<D: AsBuf> PathAndQuery<D> {
         let mut question = None;
         while let Some((index, byte)) = input.next() {
             if byte == b'%' {
-                check_percent_digits(&mut input.by_ref().map(|(_, byte)| byte), index)
+                percent_digits(&mut input.by_ref().map(|(_, byte)| byte), index)
                     .context(InvalidPercentEncodingSnafu)?;
             } else if byte == b'?' {
                 question.get_or_insert(index);

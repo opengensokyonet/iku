@@ -30,9 +30,9 @@ mod path_and_query;
 mod scheme;
 
 pub use authority::{
-    Authority, AuthorityError, Host, InvalidIpFutureError, InvalidPortCharacterError,
-    InvalidRegNameCharacterError, PortOutOfRangeError, TextAfterIpLiteralError,
-    UserinfoNotAllowedError,
+    Authority, AuthorityError, Host, HostNotUtf8Error, InvalidIpFutureError,
+    InvalidPortCharacterError, InvalidRegNameCharacterError, PortOutOfRangeError,
+    TextAfterIpLiteralError, UserinfoNotAllowedError,
 };
 pub use chars::InvalidPercentEncodingError;
 pub use path_and_query::{InvalidPathCharacterError, PathAndQuery, PathAndQueryError};

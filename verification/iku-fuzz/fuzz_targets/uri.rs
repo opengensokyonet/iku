@@ -60,6 +60,21 @@ fn check_authority(bytes: &[u8], c0: u8, c1: u8) -> Option<Authority> {
             Err(AuthorityError::Userinfo { source }) => {
                 assert_eq!(bytes.iter().position(|&b| b == b'@'), Some(source.index()));
             }
+            Err(AuthorityError::HostNotUtf8 { source }) => {
+                // The encoding of the first invalid character starts there.
+                assert!(!bytes.contains(&b'@'));
+                let (before, after) = bytes.split_at(source.index());
+                assert!(std::str::from_utf8(&uri::decoded(before)).is_ok());
+                let encoded = after
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .take_while(|c| c[0] == b'%' && c[1..].iter().all(u8::is_ascii_hexdigit))
+                    .count();
+                let decoded = uri::decoded(&after[..encoded * 3]);
+                let error = std::str::from_utf8(&decoded).unwrap_err();
+                assert_eq!(error.valid_up_to(), 0);
+            }
             _ => assert!(!bytes.contains(&b'@')),
         }
         return None;
