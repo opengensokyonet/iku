@@ -362,6 +362,30 @@ fn members_from_values_follow_the_lines_in_order() {
 }
 
 #[test]
+fn members_from_values_pull_new_lines_only_when_needed() {
+    let pulled = core::cell::Cell::new(0);
+    let lines = ["1, 2", "3,", "4"].into_iter().map(|text| {
+        pulled.set(pulled.get() + 1);
+        value(text)
+    });
+    let mut members = List::members_from_values(lines);
+    assert_eq!(pulled.get(), 0);
+    assert_eq!(members.next(), Some(Ok(int_item(1))));
+    assert_eq!(members.next(), Some(Ok(int_item(2))));
+    assert_eq!(pulled.get(), 1);
+    assert_eq!(members.next(), Some(Ok(int_item(3))));
+    assert_eq!(
+        members.next(),
+        Some(Err(FieldLinesError::Syntax {
+            line: 1,
+            source: SyntaxError::TrailingComma { index: 2 }
+        }))
+    );
+    assert_eq!(members.next(), None);
+    assert_eq!(pulled.get(), 2);
+}
+
+#[test]
 fn members_from_values_end_after_an_error() {
     let mut members = List::members_from_values([value("a"), value("b c"), value("d")]);
     assert!(matches!(members.next(), Some(Ok(_))));

@@ -2,7 +2,7 @@
 //! §4.2).
 
 use crate::syntax::{ExpectedCommaSnafu, Parser, SyntaxError, TrailingCommaSnafu};
-use core::iter::Peekable;
+use core::{borrow::Borrow, iter::Peekable};
 use iku_semantics::field::FieldValue;
 use nitori_bytes::AsBuf;
 use snafu::Snafu;
@@ -45,33 +45,77 @@ pub(crate) fn next_member<'a, D: AsBuf, T>(
     Ok(Some(member))
 }
 
-/// The members of a list or a dictionary over several field lines, parsed
-/// one at a time, as if the lines were combined with commas (§4.2).
-pub(crate) struct LineMembers<'a, D: AsBuf + 'a, I: Iterator<Item = &'a FieldValue<D>>, T> {
-    lines: Peekable<I>,
-    state: State<'a, D>,
-    parse_member: fn(&mut Parser<'a, FieldValue<D>>) -> Result<T, SyntaxError>,
-}
-
-/// Where a [`LineMembers`] is in the lines.
-enum State<'a, D: AsBuf + 'a> {
-    /// Before a line: the first one, or the one after a line that has ended.
+/// Both iterators follow the same line boundaries. Only the cursor kept
+/// between members differs.
+enum State<C> {
     BeforeLine {
-        /// The index that the next line has, from 0.
+        /// The index of the next line, from 0.
         line: usize,
     },
-    /// In a line that is not empty.
     InLine {
-        /// The index of the line.
         line: usize,
-        /// The rest of the line.
-        parser: Parser<'a, FieldValue<D>>,
-        /// Whether a member has been read from this line, so that a comma
-        /// comes before the next one.
+        cursor: C,
         after_member: bool,
     },
     /// After the last line, or after an error.
     Done,
+}
+
+impl<C> State<C> {
+    fn next<D: AsBuf, I: Iterator<Item: Borrow<FieldValue<D>>>, T>(
+        &mut self,
+        lines: &mut Peekable<I>,
+        start: impl Fn(I::Item) -> C,
+        read: impl Fn(&mut C, &mut bool) -> Result<Option<T>, SyntaxError>,
+    ) -> Option<Result<T, FieldLinesError>> {
+        loop {
+            match self {
+                Self::Done => return None,
+                Self::BeforeLine { line } => {
+                    let Some(value) = lines.next() else {
+                        *self = Self::Done;
+                        return None;
+                    };
+                    let line = *line;
+                    if value.borrow().is_empty() {
+                        // Combined with other lines, an empty line leaves
+                        // two commas together, or one at an end (§4.2).
+                        *self = Self::Done;
+                        return (line > 0 || lines.peek().is_some())
+                            .then_some(Err(FieldLinesError::EmptyLine { line }));
+                    }
+                    *self = Self::InLine {
+                        line,
+                        cursor: start(value),
+                        after_member: false,
+                    };
+                }
+                Self::InLine {
+                    line,
+                    cursor,
+                    after_member,
+                } => {
+                    let line = *line;
+                    match read(cursor, after_member) {
+                        Ok(Some(member)) => return Some(Ok(member)),
+                        Ok(None) => *self = Self::BeforeLine { line: line + 1 },
+                        Err(source) => {
+                            *self = Self::Done;
+                            return Some(Err(FieldLinesError::Syntax { line, source }));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The members of a list or a dictionary over several field lines, parsed
+/// one at a time, as if the lines were combined with commas (§4.2).
+pub(crate) struct LineMembers<'a, D: AsBuf + 'a, I: Iterator<Item = &'a FieldValue<D>>, T> {
+    lines: Peekable<I>,
+    state: State<Parser<'a, FieldValue<D>>>,
+    parse_member: fn(&mut Parser<'a, FieldValue<D>>) -> Result<T, SyntaxError>,
 }
 
 impl<'a, D: AsBuf + 'a, I: Iterator<Item = &'a FieldValue<D>>, T> LineMembers<'a, D, I, T> {
@@ -93,48 +137,10 @@ impl<'a, D: AsBuf + 'a, I: Iterator<Item = &'a FieldValue<D>>, T> Iterator
     type Item = Result<T, FieldLinesError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            match &mut self.state {
-                State::Done => return None,
-                State::BeforeLine { line } => {
-                    let Some(value) = self.lines.next() else {
-                        self.state = State::Done;
-                        return None;
-                    };
-                    let line = *line;
-                    if value.is_empty() {
-                        // Combined with the other lines, an empty line leaves
-                        // two commas together, or one at an end (§4.2).
-                        if line > 0 || self.lines.peek().is_some() {
-                            self.state = State::Done;
-                            return Some(Err(FieldLinesError::EmptyLine { line }));
-                        }
-                        self.state = State::BeforeLine { line: line + 1 };
-                        continue;
-                    }
-                    self.state = State::InLine {
-                        line,
-                        parser: Parser::new(value),
-                        after_member: false,
-                    };
-                }
-                State::InLine {
-                    line,
-                    parser,
-                    after_member,
-                } => {
-                    let line = *line;
-                    match next_member(parser, after_member, self.parse_member) {
-                        Ok(Some(member)) => return Some(Ok(member)),
-                        Ok(None) => self.state = State::BeforeLine { line: line + 1 },
-                        Err(source) => {
-                            self.state = State::Done;
-                            return Some(Err(FieldLinesError::Syntax { line, source }));
-                        }
-                    }
-                }
-            }
-        }
+        self.state
+            .next(&mut self.lines, Parser::new, |parser, after_member| {
+                next_member(parser, after_member, self.parse_member)
+            })
     }
 }
 
@@ -148,32 +154,14 @@ impl<'a, D: AsBuf + 'a, I: Iterator<Item = &'a FieldValue<D>>, T> Iterator
 /// the byte where the previous one ended.
 pub(crate) struct OwnedLineMembers<D: AsBuf, I: Iterator<Item = FieldValue<D>>, T> {
     lines: Peekable<I>,
-    state: OwnedState<D>,
+    state: State<OwnedLine<D>>,
     parse_member: fn(&mut Parser<'_, FieldValue<D>>) -> Result<T, SyntaxError>,
 }
 
-/// Where an [`OwnedLineMembers`] is in the lines.
-enum OwnedState<D: AsBuf> {
-    /// Before a line: the first one, or the one after a line that has ended.
-    BeforeLine {
-        /// The index that the next line has, from 0.
-        line: usize,
-    },
-    /// In a line that is not empty.
-    InLine {
-        /// The index of the line.
-        line: usize,
-        /// The line.
-        value: FieldValue<D>,
-        /// Where the previous member ended, in bytes from the start of the
-        /// line; 0 before the first member.
-        offset: usize,
-        /// Whether a member has been read from this line, so that a comma
-        /// comes before the next one.
-        after_member: bool,
-    },
-    /// After the last line, or after an error.
-    Done,
+struct OwnedLine<D> {
+    value: FieldValue<D>,
+    /// Byte offset just after the previous member, or 0 at the start.
+    offset: usize,
 }
 
 impl<D: AsBuf, I: Iterator<Item = FieldValue<D>>, T> OwnedLineMembers<D, I, T> {
@@ -183,7 +171,7 @@ impl<D: AsBuf, I: Iterator<Item = FieldValue<D>>, T> OwnedLineMembers<D, I, T> {
     ) -> Self {
         Self {
             lines: lines.peekable(),
-            state: OwnedState::BeforeLine { line: 0 },
+            state: State::BeforeLine { line: 0 },
             parse_member,
         }
     }
@@ -193,59 +181,18 @@ impl<D: AsBuf, I: Iterator<Item = FieldValue<D>>, T> Iterator for OwnedLineMembe
     type Item = Result<T, FieldLinesError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            match &mut self.state {
-                OwnedState::Done => return None,
-                OwnedState::BeforeLine { line } => {
-                    let Some(value) = self.lines.next() else {
-                        self.state = OwnedState::Done;
-                        return None;
-                    };
-                    let line = *line;
-                    if value.is_empty() {
-                        // Combined with the other lines, an empty line leaves
-                        // two commas together, or one at an end (§4.2).
-                        if line > 0 || self.lines.peek().is_some() {
-                            self.state = OwnedState::Done;
-                            return Some(Err(FieldLinesError::EmptyLine { line }));
-                        }
-                        self.state = OwnedState::BeforeLine { line: line + 1 };
-                        continue;
-                    }
-                    self.state = OwnedState::InLine {
-                        line,
-                        value,
-                        offset: 0,
-                        after_member: false,
-                    };
+        self.state.next(
+            &mut self.lines,
+            |value| OwnedLine { value, offset: 0 },
+            |line, after_member| {
+                let mut parser = Parser::resume(&line.value, line.offset);
+                let member = next_member(&mut parser, after_member, self.parse_member)?;
+                if member.is_some() {
+                    line.offset = parser.index();
                 }
-                OwnedState::InLine {
-                    line,
-                    value,
-                    offset,
-                    after_member,
-                } => {
-                    let line = *line;
-                    // The parser, which borrows the line, ends with this block.
-                    let (result, end) = {
-                        let mut parser = Parser::resume(&*value, *offset);
-                        let result = next_member(&mut parser, after_member, self.parse_member);
-                        (result, parser.index())
-                    };
-                    match result {
-                        Ok(Some(member)) => {
-                            *offset = end;
-                            return Some(Ok(member));
-                        }
-                        Ok(None) => self.state = OwnedState::BeforeLine { line: line + 1 },
-                        Err(source) => {
-                            self.state = OwnedState::Done;
-                            return Some(Err(FieldLinesError::Syntax { line, source }));
-                        }
-                    }
-                }
-            }
-        }
+                Ok(member)
+            },
+        )
     }
 }
 
