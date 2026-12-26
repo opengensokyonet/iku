@@ -62,6 +62,14 @@ fn parameters_are_ignored() {
 }
 
 #[test]
+fn rfc_9651_parameters_are_parsed_before_being_ignored() {
+    for line in ["?1;p=@0", r#"?1;p=%"ok""#, "?1;p=@0;p=1"] {
+        assert!(protocol(&[line]), "{line}");
+    }
+    assert!(!protocol(&["?1;p=@;p=1"]));
+}
+
+#[test]
 fn false_is_not_in_use() {
     assert!(!protocol(&["?0"]));
 }

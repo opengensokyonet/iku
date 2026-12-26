@@ -9,11 +9,11 @@ use core::{
 use iku_capsule::{
     Capsule, CapsuleHeader, CapsulePayload, CapsuleType, CapsuleTypeError, ChangeCapsuleTypeError,
     DecodeCapsuleError, DecodeWholeCapsuleError, NewCapsuleError, ReadCapsuleHeaderError,
-    ReadCapsuleHeaderHostExt, SkipCapsuleValueHostExt as _,
+    ReadCapsuleHeaderHostExt, SkipCapsuleValueExt as _, SkipCapsuleValueHostExt as _,
 };
 use nitori_call::{DirectAccess, family_receiver};
 use nitori_codec::{payload::Chunks, prelude::*};
-use nitori_io::{Combine, KnownLen, Read, ReadSegment, Value};
+use nitori_io::{Combine, KnownLen, Read, ReadSegment, Value, adapters::Chunked};
 use sakuya_var_int::{VarInt, VarIntField, VarIntWidth};
 
 fn send<F: Future + Send>(future: F) -> F::Output {
@@ -294,6 +294,7 @@ impl Combine for Positions {
     }
 }
 
+#[derive(Debug)]
 struct Marked<'a> {
     wire: &'a [u8],
     offset: usize,
@@ -322,6 +323,53 @@ impl Read for Marked<'_> {
             metadata: Positions(vec![offset]),
         })))
     }
+}
+
+#[test]
+fn an_owned_source_survives_nonempty_and_empty_unknown_capsules() {
+    let wire = &[
+        0x40, 7, 0x80, 0, 0, 2, 5, 0, // Unknown, with a header-like payload.
+        0x40, 8, 0x80, 0, 0, 0, // Unknown, empty.
+        6, 1, 9, // Pong.
+    ];
+    let mut source = DirectAccess(Chunked::new(Marked { wire, offset: 0 }, NonZeroUsize::MIN));
+    for (start, code, length) in [(0, 7, 2), (8, 8, 0)] {
+        let raw = send(Capsule::<CapsuleType, CapsulePayload<_>, Positions>::decode_from(source))
+            .unwrap();
+        let error = raw.try_into_type::<Notice>().unwrap_err();
+        assert!(matches!(
+            error.source,
+            CapsuleTypeError::Unrecognized { capsule_type, .. } if capsule_type.get().get() == code
+        ));
+        let Capsule {
+            header,
+            mut payload,
+        } = error.original;
+        assert_eq!(header.capsule_type_field().width(), VarIntWidth::Two);
+        assert_eq!(header.length_field().width(), VarIntWidth::Four);
+        assert_eq!(header.capsule_type.metadata.0, [start, start + 1]);
+        assert_eq!(
+            header.length.metadata.0,
+            [start + 2, start + 3, start + 4, start + 5]
+        );
+        assert_eq!(payload.remaining(), length);
+        send(payload.skip_capsule_value(payload.remaining())).unwrap();
+        source = payload.into_source().unwrap();
+    }
+    let raw =
+        send(Capsule::<CapsuleType, CapsulePayload<_>, Positions>::decode_from(source)).unwrap();
+    let mut pong = raw.try_into_type::<Notice>().unwrap();
+    assert_eq!(pong.header.capsule_type(), Notice::Pong);
+    assert_eq!(pong.header.capsule_type.metadata.0, [14]);
+    assert_eq!(pong.header.length.metadata.0, [15]);
+    assert_eq!(
+        send(pong.payload.decode::<Value<[u8; 1], Positions>>())
+            .unwrap()
+            .value,
+        [9]
+    );
+    let source = pong.payload.into_source().unwrap();
+    assert_eq!(source.into_inner().get_ref().offset, wire.len());
 }
 
 #[test]

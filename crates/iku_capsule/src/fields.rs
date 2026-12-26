@@ -22,9 +22,12 @@ pub fn capsule_protocol_field_value() -> FieldValue {
 /// Whether `fields` say that the Capsule Protocol is in use: `Capsule-Protocol`
 /// is an item field whose value is the boolean true (RFC 9297 §3.4).
 ///
-/// Its parameters are ignored. A value that is not a boolean, a field that
-/// does not parse and a field of several lines count as no field, as does the
-/// boolean false.
+/// The entire item is parsed using RFC 9651 syntax before its parameters
+/// are ignored. This accepts dates and display strings as parameter values
+/// even though RFC 8941, cited by RFC 9297, did not define them. For
+/// compatibility with older readers, [`capsule_protocol_field_value`] returns
+/// just `?1`. A non-boolean value, a parse failure, several lines or the
+/// boolean false count as no field.
 ///
 /// For a request, this is what the client says; whether the protocol is in
 /// use also depends on the response, through

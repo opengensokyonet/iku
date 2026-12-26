@@ -106,6 +106,13 @@ fn trim_ows(mut bytes: &[u8]) -> &[u8] {
 /// option of a `Connection` line, `Connection` itself, and the fields that
 /// [`is_connection_specific`] names.
 ///
+/// This call handles one field section. An intermediary first collects the
+/// valid [`options`] from the headers, then calls this function on the headers.
+/// When the trailers arrive, call it on the trailers too and remove every
+/// line whose name matches a saved option ignoring ASCII case. Use
+/// [`FieldSection::retain`] and [`Token::eq_ignore_ascii_case`] for that step.
+/// The trailers alone cannot supply the options removed from the headers.
+///
 /// Options are matched ignoring ASCII case. A member that is not a token
 /// cannot name a field, so it removes nothing. RFC 9110 §7.6.1 lets an
 /// intermediary add its own `Connection` afterwards.

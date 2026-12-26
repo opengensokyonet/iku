@@ -420,6 +420,23 @@ fn message_that_is_not_utf8_is_a_message_not_utf8_error() {
 }
 
 #[test]
+fn invalid_utf8_leaves_the_next_capsule_intact() {
+    let mut input: &[u8] = &[
+        0x68, 0x43, 7, 0, 0, 0, 1, 0xff, b'a', b'b', // Invalid first message byte.
+        0x68, 0x43, 6, 0, 0, 0, 2, b'o', b'k',
+    ];
+    let header = input.sync_read_capsule_header_unpin().unwrap().unwrap();
+    let checked = CloseSessionHeader::new(header).unwrap();
+    assert!(matches!(
+        input.sync_read_close_session_unpin(checked),
+        Err(ReadCloseSessionError::MessageNotUtf8 { source }) if source.valid_up_to() == 0
+    ));
+    let (next, rest) = read_all(input);
+    assert_eq!(next, close(2, "ok"));
+    assert!(rest.is_empty());
+}
+
+#[test]
 fn reading_that_fails_is_reported_with_the_count() {
     let header = CloseSessionHeader::new(close_header(4 + 3)).unwrap();
     let mut input = Std::new(FailAfter(&[0, 0, 0, 1, b'a']));

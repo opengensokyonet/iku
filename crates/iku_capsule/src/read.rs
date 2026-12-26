@@ -20,6 +20,10 @@ use snafu::{ResultExt, Snafu};
 /// A stream that ends inside the header is a truncated capsule, which the
 /// recipient treats as a malformed or incomplete message (RFC 9297 §3.3);
 /// the error then holds [`nitori_io::error::IncompleteError`].
+///
+/// Keep polling the same future across `Pending`. Dropping it discards
+/// any partial header without putting the bytes back. A new call starts
+/// at the current stream position and cannot resume that header.
 #[call(sync)]
 pub async fn read_capsule_header<F: Read<Metadata: Combine>, A: ReceiverAccess<Family = F>>(
     io: &mut A,
@@ -91,11 +95,22 @@ impl<M, T> CapsuleHeader<M, T> {
 /// target is dropped like any other. Each read asks for at most 16 KiB, so
 /// the length that the peer states never becomes the size of one request.
 ///
+/// # Progress and cancellation
+///
+/// The same future keeps its remaining count across `Pending`. Dropping
+/// it loses that count and returns no [`SkipProgress`]. Bytes already
+/// consumed stay consumed. To allow cancellation, keep an outer
+/// [`CapsuleHeader::value_limit`] or [`crate::CapsulePayload`] and borrow it
+/// for the skip. After cancellation, skip only the [quota](ReadLimit::quota)
+/// or [payload bytes](crate::CapsulePayload::remaining) still left. Repeating
+/// the original length on the unbounded stream could consume the next header.
+///
 /// # Errors
 ///
 /// [`SkipCapsuleValueError::Incomplete`] if the stream ends first: a
 /// truncated capsule (§3.3). [`SkipCapsuleValueError::Receiver`] if reading
-/// fails. Both say how many bytes were dropped before.
+/// fails. Both report progress for this call only. If the receiver error
+/// is recoverable, resume with `error.length() - error.completed()` bytes.
 #[call(sync)]
 pub async fn skip_capsule_value<F: ReadChunk, A: ReceiverAccess<Family = F>>(
     io: &mut A,

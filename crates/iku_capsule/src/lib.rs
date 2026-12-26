@@ -24,6 +24,21 @@
 //! [`uses_capsule_protocol`], [`response_uses_capsule_protocol`] and
 //! [`check_capsule_message_fields`].
 //!
+//! # Skipping unknown types with an owned source
+//!
+//! When passing the only source by value, first decode
+//! `Capsule<CapsuleType, CapsulePayload<_>>` (with a third type argument
+//! for non-unit metadata). Then call [`Capsule::try_into_type`] with the
+//! protocol's type. Asking the decoder for that type directly can lose
+//! the source on a mismatch because the error returns only the header.
+//!
+//! On [`CapsuleTypeError::Unrecognized`], take the bounded payload from
+//! `error.original.payload`. At an endpoint, use [`skip_capsule_value`] to
+//! discard its [remaining bytes](CapsulePayload::remaining), then call
+//! [`CapsulePayload::into_source`] to read the next header. An empty payload
+//! can return the source immediately. Report [`CapsuleTypeError::Changed`]
+//! separately, since the local type conversion changed the code point.
+//!
 //! # Reading and forwarding a complete capsule
 //!
 //! The type and length below are both wider than necessary. A whole-value

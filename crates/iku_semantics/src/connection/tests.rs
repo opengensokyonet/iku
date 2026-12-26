@@ -215,6 +215,53 @@ fn remove_connection_specific_reads_options_from_every_connection_line() {
 }
 
 #[test]
+fn forwarding_uses_the_header_options_again_for_trailers() {
+    let mut headers = section(&[
+        ("host", "example.com"),
+        ("connection", "X-Hop, bad/member"),
+        ("x-hop", "drop"),
+        ("connection", "X-Late"),
+        ("accept", "*/*"),
+    ]);
+    let saved: Vec<_> = options(&headers).filter_map(Result::ok).collect();
+    remove_connection_specific(&mut headers);
+    assert_eq!(
+        headers,
+        section(&[("host", "example.com"), ("accept", "*/*")])
+    );
+
+    let mut trailers = section(&[
+        ("x-hop", "drop"),
+        ("x-hop-extra", "first"),
+        ("te", "trailers"),
+    ]);
+    trailers.append(FieldLine {
+        name: name("x-private"),
+        value: value("second"),
+        indexing: FieldIndexing::Never,
+    });
+    trailers.extend(section(&[("x-late", "drop"), ("x-hop-extra", "third")]));
+    remove_connection_specific(&mut trailers);
+    trailers.retain(|line| {
+        !saved
+            .iter()
+            .any(|option| option.eq_ignore_ascii_case(line.name.as_bytes()))
+    });
+    let kept: Vec<_> = trailers
+        .iter()
+        .map(|line| (line.name.as_bytes(), line.value.as_bytes(), line.indexing))
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            (&b"x-hop-extra"[..], &b"first"[..], FieldIndexing::Allow),
+            (b"x-private", b"second", FieldIndexing::Never),
+            (b"x-hop-extra", b"third", FieldIndexing::Allow),
+        ]
+    );
+}
+
+#[test]
 fn remove_connection_specific_keeps_order_of_the_rest() {
     let mut fields = section(&[
         ("z", "1"),

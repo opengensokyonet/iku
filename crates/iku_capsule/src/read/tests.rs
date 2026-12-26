@@ -556,3 +556,158 @@ mod failing {
         );
     }
 }
+
+mod skip_progress {
+    use super::*;
+    use alloc::vec;
+    use bytes::BufMut;
+    use core::{
+        pin::{Pin, pin},
+        task::{Context, Poll, Waker},
+    };
+    use nitori_call::family_receiver;
+    use nitori_io::{ChunkSegment, helpers::poll_read_from_chunk};
+
+    enum Step {
+        Take(usize),
+        Pending,
+        Fail,
+    }
+
+    // Follow the steps, then serve the rest of the stream without interruption.
+    struct Source {
+        bytes: Bytes,
+        steps: alloc::vec::IntoIter<Step>,
+        requests: Vec<usize>,
+    }
+
+    impl Source {
+        fn new(bytes: Bytes, steps: Vec<Step>) -> Self {
+            Self {
+                bytes,
+                steps: steps.into_iter(),
+                requests: Vec::new(),
+            }
+        }
+
+        fn interrupted(step: Step) -> Self {
+            Self::new(
+                Bytes::from_static(b"abcde\x06\x00"),
+                vec![Step::Take(2), step],
+            )
+        }
+
+        fn check_next(&mut self) {
+            assert_eq!(
+                self.sync_read_capsule_header_unpin().unwrap(),
+                Some(header(6, 0))
+            );
+            assert!(self.bytes.is_empty());
+        }
+    }
+
+    family_receiver!(impl [] for Source);
+
+    impl Read for Source {
+        type Metadata = ();
+        type Error = &'static str;
+
+        fn poll_read<'v, B: BufMut + ?Sized>(
+            host: Pin<&mut Self::ReceiverView<'v>>,
+            cx: &mut Context<'_>,
+            buffer: &mut B,
+        ) -> Poll<nitori_io::ReadResult<Self>>
+        where
+            Self: 'v,
+        {
+            poll_read_from_chunk(host.get_pin_mut(), cx, buffer)
+        }
+    }
+
+    impl ReadChunk for Source {
+        type Chunk = Bytes;
+
+        fn poll_read_chunk<'v>(
+            host: Pin<&mut Self::ReceiverView<'v>>,
+            cx: &mut Context<'_>,
+            maximum: NonZeroUsize,
+        ) -> Poll<nitori_io::ChunkResult<Self>>
+        where
+            Self: 'v,
+        {
+            let input = host.get_pin_mut().get_mut();
+            input.requests.push(maximum.get());
+            let available = match input.steps.next() {
+                Some(Step::Pending) => {
+                    cx.waker().wake_by_ref();
+                    return Poll::Pending;
+                }
+                Some(Step::Fail) => return Poll::Ready(Err("retry")),
+                Some(Step::Take(n)) => n.min(input.bytes.len()),
+                None => input.bytes.len(),
+            };
+            if available == 0 {
+                return Poll::Ready(Ok(None));
+            }
+            Poll::Ready(Ok(Some(ChunkSegment {
+                chunk: input.bytes.split_to(available.min(maximum.get())),
+                metadata: (),
+            })))
+        }
+    }
+
+    #[test]
+    fn the_same_future_keeps_its_progress_across_pending() {
+        let mut input = Source::interrupted(Step::Pending);
+        {
+            let mut skip = pin!(input.skip_capsule_value_unpin(5));
+            let mut cx = Context::from_waker(Waker::noop());
+            assert!(skip.as_mut().poll(&mut cx).is_pending());
+            assert!(matches!(skip.as_mut().poll(&mut cx), Poll::Ready(Ok(()))));
+        }
+        assert_eq!(input.requests, [5, 3, 3]);
+        input.check_next();
+    }
+
+    #[test]
+    fn a_recoverable_failure_leaves_only_the_unread_bytes_to_skip() {
+        let mut input = Source::interrupted(Step::Fail);
+        let error = input.sync_skip_capsule_value_unpin(5).unwrap_err();
+        assert!(matches!(
+            error,
+            SkipCapsuleValueError::Receiver {
+                source: "retry",
+                ..
+            }
+        ));
+        assert_eq!(error.progress(), SkipProgress::new(5, 2).unwrap());
+        input
+            .sync_skip_capsule_value_unpin(error.length() - error.completed())
+            .unwrap();
+        input.check_next();
+    }
+
+    #[test]
+    fn cancellation_leaves_the_remaining_count_in_the_outer_limit() {
+        let mut value = header(7, 5).value_limit(Source::interrupted(Step::Pending));
+        {
+            let mut skip = pin!(value.skip_capsule_value_unpin(5));
+            let mut cx = Context::from_waker(Waker::noop());
+            assert!(skip.as_mut().poll(&mut cx).is_pending());
+        }
+        assert_eq!(*value.quota(), 3);
+        value.sync_skip_capsule_value_unpin(*value.quota()).unwrap();
+        assert_eq!(*value.quota(), 0);
+        value.into_parts().io.check_next();
+    }
+
+    #[test]
+    fn skipping_across_16_kib_bounds_each_request() {
+        let mut wire = vec![0; 16 * 1024 + 3];
+        wire.extend_from_slice(&[6, 0]);
+        let mut input = Source::new(Bytes::from(wire), vec![]);
+        input.sync_skip_capsule_value_unpin(16 * 1024 + 3).unwrap();
+        assert_eq!(input.requests, [16 * 1024, 3]);
+        input.check_next();
+    }
+}

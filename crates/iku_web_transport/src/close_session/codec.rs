@@ -26,13 +26,15 @@ use snafu::{IntoError, ResultExt, Snafu};
 ///
 /// # Errors
 ///
-/// [`ReadCloseSessionError`]: the stream ended inside the value, which is a
-/// truncated capsule (RFC 9297 §3.3), reading failed, or the message is not
-/// UTF-8, for which the receiver resets the stream with H3_MESSAGE_ERROR
-/// (HTTP/3 §6). After an error the stream is somewhere inside the value.
+/// A read failure leaves the stream partway through the code or message,
+/// possibly before its first byte. A premature end means a truncated
+/// capsule (RFC 9297 §3.3). [`ReadCloseSessionError::MessageNotUtf8`] is
+/// reported only after the entire value has been read, at the next capsule
+/// boundary. The receiver still resets the stream with H3_MESSAGE_ERROR
+/// (HTTP/3 §6).
 ///
 /// If the operation is dropped before it completes, the stream stops
-/// somewhere inside the value as well. A caller that may drop it counts the
+/// at the first unread byte of the value. A caller that may drop it counts the
 /// bytes that it takes from the stream itself, for example by reading through
 /// a [`ReadLimit`](nitori_io::adapters::ReadLimit), to know where.
 #[call(sync)]
@@ -100,7 +102,8 @@ pub enum ReadCloseSessionError<E> {
         /// The bytes of the message read before the failure.
         completed: usize,
     },
-    /// The Application Error Message is not UTF-8.
+    /// The entire Application Error Message was read but is not UTF-8.
+    /// No bytes of the next capsule have been read.
     #[snafu(display("the application error message is not UTF-8"))]
     MessageNotUtf8 {
         /// Where the text stops being UTF-8.
