@@ -1,7 +1,6 @@
 //! Reading capsules from a data stream (RFC 9297 §3.2, §3.3).
 
 use crate::capsule_type::{CapsuleHeader, CapsuleType};
-use bytes::Buf;
 use core::num::NonZeroUsize;
 use nitori_call::{ReceiverAccess, call};
 use nitori_codec::Decode as _;
@@ -102,23 +101,16 @@ pub async fn skip_capsule_value<F: ReadChunk, A: ReceiverAccess<Family = F>>(
     io: &mut A,
     length: u64,
 ) -> Result<(), SkipCapsuleValueError<F::Error>> {
-    let mut completed = 0u64;
     let mut value = ReadLimit::new(io, length);
-    while completed < length {
+    while *value.quota() != 0 {
         match value.read_chunk(SKIP_CHUNK_MAXIMUM).await {
-            Ok(Some(segment)) => {
-                // A chunk is at most `usize::MAX` bytes, and the budget keeps
-                // the total at most `length`.
-                completed += segment.chunk.remaining() as u64;
-            }
+            Ok(Some(_)) => {}
             Ok(None) => {
-                // Loop invariant: `completed < length`.
-                let progress = SkipProgress::from_checked(length, completed);
+                let progress = SkipProgress::from_checked(length, length - *value.quota());
                 return IncompleteSnafu { progress }.fail();
             }
             Err(source) => {
-                // Loop invariant: `completed < length`.
-                let progress = SkipProgress::from_checked(length, completed);
+                let progress = SkipProgress::from_checked(length, length - *value.quota());
                 return Err(SkipCapsuleValueError::Receiver { source, progress });
             }
         }
