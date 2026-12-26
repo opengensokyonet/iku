@@ -39,9 +39,77 @@ pub(crate) type Cell<F, S> = Slot<F, Data<F, S>>;
 /// A slot for one pseudo-header marker in a flat list.
 #[doc(hidden)]
 pub struct Slot<F: PseudoHeader, D: AsBuf> {
-    value: Option<WithIndexing<F::Value<D>>>,
+    state: SlotState<F::Value<D>>,
+}
+
+enum SlotState<T> {
+    Unseen,
+    Present(WithIndexing<T>),
     // Taking a field must not allow a second occurrence in the section.
-    seen: bool,
+    Taken,
+}
+
+impl<F: PseudoHeader, D: AsBuf> Slot<F, D> {
+    fn empty() -> Self {
+        Self {
+            state: SlotState::Unseen,
+        }
+    }
+
+    fn get(&self) -> Option<&WithIndexing<F::Value<D>>> {
+        match &self.state {
+            SlotState::Present(value) => Some(value),
+            SlotState::Unseen | SlotState::Taken => None,
+        }
+    }
+
+    fn take(&mut self) -> Option<WithIndexing<F::Value<D>>> {
+        match core::mem::replace(&mut self.state, SlotState::Taken) {
+            SlotState::Present(value) => Some(value),
+            empty => {
+                self.state = empty;
+                None
+            }
+        }
+    }
+
+    fn read<V, E, Errors>(
+        &mut self,
+        field: FieldLine<'_, V>,
+        kind: PseudoHeaderKind,
+        project: impl FnOnce(E) -> Errors,
+    ) -> Result<(), ReadPseudoHeaderError<Errors>>
+    where
+        D: From<V> + Unpin,
+        F::Value<D>: for<'a> DecodeFrom<ReceiverSlot<'a, Direct<D>>, Error = E>,
+        Errors: ValueErrorSum + Debug + 'static,
+    {
+        let line = field.line;
+        let name = F::NAME;
+        if F::KIND != kind {
+            return WrongKindSnafu {
+                line,
+                name,
+                kind: F::KIND,
+                expected: kind,
+            }
+            .fail();
+        }
+        if !matches!(self.state, SlotState::Unseen) {
+            return DuplicateSnafu { line, name }.fail();
+        }
+        let mut input = D::from(field.value);
+        // A DirectView of the in-memory value always lends its receiver.
+        let mut host = DirectView(Pin::new(&mut input));
+        let value = host.sync_decode_unpin::<F::Value<D>>().map_err(|error| {
+            InvalidValueSnafu { line, name }.into_error(PseudoHeaderValueError(project(error)))
+        })?;
+        self.state = SlotState::Present(WithIndexing {
+            value,
+            indexing: field.indexing,
+        });
+        Ok(())
+    }
 }
 
 /// The slot layout for a list of pseudo-header marker types.
@@ -108,7 +176,7 @@ impl<F: PseudoHeaderList<S>, S> PseudoHeaderCollector<F, S> {
         Cell<P, S>: 'a,
         F::Slots: Lookup<Cell<P, S>, I>,
     {
-        self.slots.get().value.as_ref()
+        self.slots.get().get()
     }
 
     /// Takes the field's value and indexing policy, retaining the duplicate check.
@@ -119,7 +187,7 @@ impl<F: PseudoHeaderList<S>, S> PseudoHeaderCollector<F, S> {
         S: StorageFor<P>,
         F::Slots: Lookup<Cell<P, S>, I>,
     {
-        self.slots.get_mut().value.take()
+        self.slots.get_mut().take()
     }
 
     /// Collects one complete pseudo-header field value and its indexing policy.
@@ -399,7 +467,7 @@ macro_rules! pseudo_header_segment {
             const NAMES: &'static Names = names!(R::NAMES; $($F::NAME,)+);
 
             fn empty() -> Self::Slots {
-                list::$list($(Slot::<$F, Data<$F, S>> { value: None, seen: false },)+ R::empty())
+                list::$list($(Cell::<$F, S>::empty(),)+ R::empty())
             }
         }
 
@@ -423,27 +491,7 @@ macro_rules! pseudo_header_segment {
                 let list::$list($($slot,)+ tail) = slots;
                 $(
                     if field.name == $F::NAME {
-                        if $F::KIND != kind {
-                            return WrongKindSnafu {
-                                line: field.line,
-                                name: $F::NAME,
-                                kind: $F::KIND,
-                                expected: kind,
-                            }.fail();
-                        }
-                        if $slot.seen {
-                            return DuplicateSnafu { line: field.line, name: $F::NAME }.fail();
-                        }
-                        let mut input = Data::<$F, S>::from(field.value);
-                        // A DirectView of the in-memory value always lends its receiver.
-                        let mut host = DirectView(Pin::new(&mut input));
-                        let value = host.sync_decode_unpin::<Value<$F, S>>().map_err(|error| {
-                            InvalidValueSnafu { line: field.line, name: $F::NAME }
-                                .into_error(PseudoHeaderValueError(sum::$sum::$variant(error)))
-                        })?;
-                        $slot.seen = true;
-                        $slot.value = Some(WithIndexing { value, indexing: field.indexing });
-                        return Ok(());
+                        return $slot.read(field, kind, sum::$sum::$variant);
                     }
                 )+
                 R::read(tail, field, kind)

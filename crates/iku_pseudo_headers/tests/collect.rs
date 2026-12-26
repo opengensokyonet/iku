@@ -98,6 +98,7 @@ fn rejects_wrong_direction_and_duplicate_without_replacing_a_value() {
     let status = collector.take::<StatusField, _>().unwrap();
     assert_eq!(status.value.get(), 200);
     assert_eq!(status.indexing, FieldIndexing::NoInsert);
+    assert!(collector.take::<StatusField, _>().is_none());
     let repeated = collector.read_field(
         7,
         b":status",
@@ -323,6 +324,7 @@ fn markers_with_the_same_value_type_keep_distinct_slots_and_error_positions() {
         source.into_sum(),
         sum::Sum1::Next(sum::Sum7::V6(_))
     ));
+    assert!(fields.take::<LastMethod, _>().is_none());
     fields
         .read_field(
             1,
