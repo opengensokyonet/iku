@@ -1,10 +1,7 @@
 //! Byte sequences (RFC 9651 §3.3.5).
 
-use crate::base64::{self, DecodeError};
-use crate::syntax::{
-    InvalidBase64CharacterSnafu, InvalidBase64LengthSnafu, MisplacedBase64PaddingSnafu, Parser,
-    SyntaxError, UnclosedByteSequenceSnafu,
-};
+use crate::base64;
+use crate::syntax::{Parser, SyntaxError, UnclosedByteSequenceSnafu};
 use alloc::vec::Vec;
 use bytes::Bytes;
 use nitori_bytes::AsBuf;
@@ -18,19 +15,7 @@ pub(crate) fn parse(parser: &mut Parser<'_, impl AsBuf>) -> Result<Bytes, Syntax
     if parser.is_empty() {
         return UnclosedByteSequenceSnafu { index: open }.fail();
     }
-    let content = open + 1;
-    let decoded =
-        base64::decode(parser.range(content..parser.index())).map_err(|error| match error {
-            DecodeError::InvalidCharacter(index) => InvalidBase64CharacterSnafu {
-                index: content + index,
-            }
-            .build(),
-            DecodeError::MisplacedPadding(index) => MisplacedBase64PaddingSnafu {
-                index: content + index,
-            }
-            .build(),
-            DecodeError::InvalidLength => InvalidBase64LengthSnafu { index: open }.build(),
-        })?;
+    let decoded = base64::decode(parser.range(open + 1..parser.index()), open)?;
     parser.advance();
     Ok(Bytes::from(decoded))
 }

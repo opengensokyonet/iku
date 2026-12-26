@@ -1,20 +1,13 @@
 //! Base64 (RFC 4648 §4), as byte sequences use it (RFC 9651 §3.3.5).
 
+use crate::syntax::{
+    InvalidBase64CharacterSnafu, InvalidBase64LengthSnafu, MisplacedBase64PaddingSnafu, SyntaxError,
+};
 use alloc::vec::Vec;
 use bytes::Buf;
+use snafu::OptionExt;
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/// Why bytes do not decode.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum DecodeError {
-    /// The byte at this index is outside the alphabet and is not `=`.
-    InvalidCharacter(usize),
-    /// The `=` at this index is followed by a digit, or is one too many.
-    MisplacedPadding(usize),
-    /// The number of digits is one more than a multiple of four.
-    InvalidLength,
-}
 
 /// Writes `input` in base64 with `=` padding.
 pub(crate) fn encode(input: &[u8], out: &mut Vec<u8>) {
@@ -34,8 +27,9 @@ pub(crate) fn encode(input: &[u8], out: &mut Vec<u8>) {
 }
 
 /// Decodes `input`. Missing `=` padding and non-zero pad bits are accepted
-/// (RFC 9651 §4.2.7).
-pub(crate) fn decode(mut input: impl Buf) -> Result<Vec<u8>, DecodeError> {
+/// (RFC 9651 §4.2.7). `open` is the opening colon's byte index in the line.
+pub(crate) fn decode(mut input: impl Buf, open: usize) -> Result<Vec<u8>, SyntaxError> {
+    let content = open + 1;
     let mut out = Vec::new();
     // At most seven unconsumed bits plus the next six-bit digit.
     let mut bits = 0u16;
@@ -46,15 +40,23 @@ pub(crate) fn decode(mut input: impl Buf) -> Result<Vec<u8>, DecodeError> {
         if byte == b'=' {
             let needed = (4 - digits % 4) % 4;
             if index - digits >= needed {
-                return Err(DecodeError::MisplacedPadding(index));
+                return MisplacedBase64PaddingSnafu {
+                    index: content + index,
+                }
+                .fail();
             }
             continue;
         }
         // An invalid byte after padding is reported at that byte. A valid
         // digit after padding instead points back to the first '='.
-        let digit = digit_value(byte).ok_or(DecodeError::InvalidCharacter(index))?;
+        let digit = digit_value(byte).context(InvalidBase64CharacterSnafu {
+            index: content + index,
+        })?;
         if index != digits {
-            return Err(DecodeError::MisplacedPadding(digits));
+            return MisplacedBase64PaddingSnafu {
+                index: content + digits,
+            }
+            .fail();
         }
         digits += 1;
         bits = (bits << 6) | u16::from(digit);
@@ -65,7 +67,7 @@ pub(crate) fn decode(mut input: impl Buf) -> Result<Vec<u8>, DecodeError> {
         }
     }
     if digits % 4 == 1 {
-        return Err(DecodeError::InvalidLength);
+        return InvalidBase64LengthSnafu { index: open }.fail();
     }
     Ok(out)
 }

@@ -1,8 +1,9 @@
 use super::*;
 use alloc::vec;
 
-fn decode(input: &[u8]) -> Result<Vec<u8>, DecodeError> {
-    super::decode(input)
+fn decode(input: &[u8]) -> Result<Vec<u8>, SyntaxError> {
+    // The opening colon follows "a, " in the field line.
+    super::decode(input, 3)
 }
 
 fn encoded(input: &[u8]) -> Vec<u8> {
@@ -78,67 +79,50 @@ fn non_zero_pad_bits_are_accepted() {
     assert_eq!(decode(b"Zh==").unwrap(), b"f");
     assert_eq!(decode(b"Zh").unwrap(), b"f");
     assert_eq!(decode(b"Zm9=").unwrap(), b"fo");
-    assert_eq!(decode(b"/").unwrap_err(), DecodeError::InvalidLength);
+    assert_eq!(
+        decode(b"/").unwrap_err(),
+        SyntaxError::InvalidBase64Length { index: 3 }
+    );
     assert_eq!(decode(b"//").unwrap(), vec![0xff]);
     assert_eq!(decode(b"///").unwrap(), vec![0xff, 0xff]);
 }
 
 #[test]
 fn characters_outside_the_alphabet_fail() {
-    assert_eq!(
-        decode(b"Zm9v*").unwrap_err(),
-        DecodeError::InvalidCharacter(4)
-    );
-    assert_eq!(decode(b"-_").unwrap_err(), DecodeError::InvalidCharacter(0));
-    assert_eq!(
-        decode(b"Zm 9v").unwrap_err(),
-        DecodeError::InvalidCharacter(2)
-    );
-    assert_eq!(
-        decode(b"Zm9v\n").unwrap_err(),
-        DecodeError::InvalidCharacter(4)
-    );
-    assert_eq!(
-        decode(b"Zm\xc3").unwrap_err(),
-        DecodeError::InvalidCharacter(2)
-    );
-    // A bad character after padding is reported where it is.
-    assert_eq!(
-        decode(b"Zg=*").unwrap_err(),
-        DecodeError::InvalidCharacter(3)
-    );
+    for (text, index) in [
+        (&b"Zm9v*"[..], 8),
+        (b"-_", 4),
+        (b"Zm 9v", 6),
+        (b"Zm9v\n", 8),
+        (b"Zm\xc3", 6),
+        // A bad character after padding is reported where it is.
+        (b"Zg=*", 7),
+    ] {
+        assert_eq!(
+            decode(text).unwrap_err(),
+            SyntaxError::InvalidBase64Character { index },
+            "{text:?}"
+        );
+    }
 }
 
 #[test]
 fn padding_in_the_wrong_place_fails() {
-    assert_eq!(
-        decode(b"Zg=a").unwrap_err(),
-        DecodeError::MisplacedPadding(2)
-    );
-    assert_eq!(
-        decode(b"Zg===").unwrap_err(),
-        DecodeError::MisplacedPadding(4)
-    );
-    assert_eq!(
-        decode(b"Zm9v=").unwrap_err(),
-        DecodeError::MisplacedPadding(4)
-    );
-    assert_eq!(
-        decode(b"Zm8==").unwrap_err(),
-        DecodeError::MisplacedPadding(4)
-    );
-    assert_eq!(
-        decode(b"====").unwrap_err(),
-        DecodeError::MisplacedPadding(0)
-    );
-    assert_eq!(
-        decode(b"=Zg").unwrap_err(),
-        DecodeError::MisplacedPadding(0)
-    );
-    assert_eq!(
-        decode(b"Zg==Zg==").unwrap_err(),
-        DecodeError::MisplacedPadding(2)
-    );
+    for (text, index) in [
+        ("Zg=a", 6),
+        ("Zg===", 8),
+        ("Zm9v=", 8),
+        ("Zm8==", 8),
+        ("====", 4),
+        ("=Zg", 4),
+        ("Zg==Zg==", 6),
+    ] {
+        assert_eq!(
+            decode(text.as_bytes()).unwrap_err(),
+            SyntaxError::MisplacedBase64Padding { index },
+            "{text}"
+        );
+    }
 }
 
 #[test]
@@ -146,7 +130,7 @@ fn one_digit_too_many_fails() {
     for text in ["Z", "Zm9vY", "Zm9vYmFyY", "Z=", "Z==", "Z==="] {
         assert_eq!(
             decode(text.as_bytes()).unwrap_err(),
-            DecodeError::InvalidLength,
+            SyntaxError::InvalidBase64Length { index: 3 },
             "{text}"
         );
     }
