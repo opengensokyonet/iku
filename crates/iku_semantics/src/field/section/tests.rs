@@ -1,3 +1,5 @@
+extern crate std;
+
 use super::*;
 use crate::field::FieldIndexing;
 use alloc::format;
@@ -89,10 +91,10 @@ fn a_replacement_group_starts_at_the_first_match_and_keeps_unrelated_lines() {
     ]);
     expected.lines[1].indexing = FieldIndexing::Never;
     expected.lines[4].indexing = FieldIndexing::NoInsert;
-    fields.replace_lines(first, [line("x", "two"), line("x", "three")]);
+    fields.replace_lines(first, vec![line("x", "two"), line("x", "three")]);
     assert_eq!(fields, expected);
 
-    fields.replace_lines(line("z", "new"), [line("z", "last")]);
+    fields.replace_lines(line("z", "new"), vec![line("z", "last")]);
     expected.extend([line("z", "new"), line("z", "last")]);
     assert_eq!(fields, expected);
 }
@@ -157,6 +159,85 @@ fn a_plain_replacement_takes_the_first_place_and_drops_the_other_lines() {
 
     fields.replace_group(name("z"), value("last"), []);
     assert_eq!(fields.iter().last(), Some(&plain("z", "last")));
+}
+
+/// Values that panic when they are asked for an iterator, or in place of the
+/// value after the first `Value` ones.
+#[derive(Clone, Copy, Debug)]
+enum PanicAt {
+    Start,
+    Value(usize),
+}
+
+struct ValuesUntilPanic {
+    left: usize,
+}
+
+impl IntoIterator for PanicAt {
+    type Item = FieldValue;
+    type IntoIter = ValuesUntilPanic;
+
+    fn into_iter(self) -> ValuesUntilPanic {
+        match self {
+            Self::Start => panic!("no iterator"),
+            Self::Value(left) => ValuesUntilPanic { left },
+        }
+    }
+}
+
+impl Iterator for ValuesUntilPanic {
+    type Item = FieldValue;
+
+    fn next(&mut self) -> Option<FieldValue> {
+        let Some(left) = self.left.checked_sub(1) else {
+            panic!("no value");
+        };
+        self.left = left;
+        Some(value("given"))
+    }
+}
+
+#[test]
+fn a_panic_of_the_new_values_leaves_the_section_unchanged() {
+    use FieldIndexing::{Allow, Never};
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    let indexed = |n, v, indexing| FieldLine {
+        name: name(n),
+        value: value(v),
+        indexing,
+    };
+    let fields: FieldSection = [
+        indexed("x", "old1", Allow),
+        indexed("y", "keep", Allow),
+        indexed("x", "old2", Never),
+    ]
+    .into_iter()
+    .collect();
+    let plain: FieldSection<FieldLineWithoutIndexing> = fields
+        .iter()
+        .map(|line| FieldLineWithoutIndexing {
+            name: line.name.clone(),
+            value: line.value.clone(),
+        })
+        .collect();
+    for replaced in ["x", "z"] {
+        for rest in [PanicAt::Start, PanicAt::Value(0), PanicAt::Value(1)] {
+            let mut changed = fields.clone();
+            let outcome = catch_unwind(AssertUnwindSafe(|| {
+                changed.replace_indexed_group(name(replaced), value("new"), rest);
+            }));
+            assert!(outcome.is_err());
+            assert_eq!(changed, fields, "{replaced} {rest:?}");
+
+            let mut changed = plain.clone();
+            let outcome = catch_unwind(AssertUnwindSafe(|| {
+                changed.replace_group(name(replaced), value("new"), rest);
+            }));
+            assert!(outcome.is_err());
+            assert_eq!(changed, plain, "{replaced} {rest:?}");
+        }
+    }
 }
 
 #[test]

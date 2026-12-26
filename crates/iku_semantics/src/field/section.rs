@@ -63,7 +63,7 @@ impl<L: Field> FieldSection<L> {
 
     /// Replaces all occurrences of one field with its prepared lines.
     /// The caller supplies lines of the same name, in their final order.
-    fn replace_lines(&mut self, first: L, rest: impl IntoIterator<Item = L>) {
+    fn replace_lines(&mut self, first: L, rest: Vec<L>) {
         let slot = self.replacement_slot(first.name(), |_| {});
         self.place_group(slot, first, rest);
     }
@@ -91,6 +91,7 @@ impl<L: Field> FieldSection<L> {
         slot
     }
 
+    /// The caller has dropped the other old lines, so `rest` must not panic.
     fn place_group(&mut self, slot: Option<usize>, first: L, rest: impl IntoIterator<Item = L>) {
         if let Some(index) = slot {
             self.lines[index] = first;
@@ -221,6 +222,9 @@ impl FieldSection<FieldLineWithoutIndexing> {
     /// order. A field that was absent goes at the end. To remove a field, use
     /// [`remove_all`](Self::remove_all).
     ///
+    /// `rest` is read to its end before the section changes, so a panic of its
+    /// iterator leaves the section as it was.
+    ///
     /// [`SetField`]: super::SetField
     pub fn replace_group(
         &mut self,
@@ -232,7 +236,8 @@ impl FieldSection<FieldLineWithoutIndexing> {
             name: name.clone(),
             value,
         };
-        self.replace_lines(line(first), rest.into_iter().map(line));
+        let rest = rest.into_iter().map(line).collect();
+        self.replace_lines(line(first), rest);
     }
 }
 
@@ -248,6 +253,9 @@ impl FieldSection {
     /// name ([`FieldIndexing::default_for`]) when the field was absent. To
     /// remove a field, use [`remove_all`](Self::remove_all).
     ///
+    /// `rest` is read to its end before the section changes, so a panic of its
+    /// iterator leaves the section as it was.
+    ///
     /// [`SetField`]: super::SetField
     pub fn replace_indexed_group(
         &mut self,
@@ -257,6 +265,8 @@ impl FieldSection {
     ) {
         use FieldIndexing::{Allow, Never, NoInsert};
 
+        // Without other values, this allocates nothing.
+        let rest: Vec<FieldValue> = rest.into_iter().collect();
         // Observe all the matches, including duplicates that will be
         // discarded, in one pass.
         let mut indexing = Allow;
