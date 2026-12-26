@@ -207,19 +207,33 @@ fn members(value: &[u8]) -> Vec<&[u8]> {
     let mut start = 0;
     let mut out = Vec::new();
     for cut in cuts {
-        let mut member = &value[start..cut];
+        let member = trim_ows(&value[start..cut]);
         start = cut + 1;
-        while let Some(rest) = member.strip_prefix(b" ").or(member.strip_prefix(b"\t")) {
-            member = rest;
-        }
-        while let Some(rest) = member.strip_suffix(b" ").or(member.strip_suffix(b"\t")) {
-            member = rest;
-        }
         if !member.is_empty() {
             out.push(member);
         }
     }
     out
+}
+
+/// The members of a `Connection` line. Each is a token, which has no quoted
+/// string (§7.6.1), so every comma ends a member.
+fn connection_members(value: &[u8]) -> Vec<&[u8]> {
+    value
+        .split(|&b| b == b',')
+        .map(trim_ows)
+        .filter(|member| !member.is_empty())
+        .collect()
+}
+
+fn trim_ows(mut bytes: &[u8]) -> &[u8] {
+    while let Some(rest) = bytes.strip_prefix(b" ").or(bytes.strip_prefix(b"\t")) {
+        bytes = rest;
+    }
+    while let Some(rest) = bytes.strip_suffix(b" ").or(bytes.strip_suffix(b"\t")) {
+        bytes = rest;
+    }
+    bytes
 }
 
 const NAMES: [&str; 15] = [
@@ -461,7 +475,7 @@ fn check_connection(lines: &[Line], section: &FieldSection) {
     let mut options = connection::options(section);
     let mut listed = Vec::new();
     for (line, value) in values(lines, "connection").iter().enumerate() {
-        for (member, bytes) in members(value).iter().enumerate() {
+        for (member, bytes) in connection_members(value).iter().enumerate() {
             let option = options.next().expect("an option");
             match option {
                 Ok(token) => {

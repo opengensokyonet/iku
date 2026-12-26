@@ -18,23 +18,25 @@
 //! for required, forbidden and consistent fields, and a rejection names a rule
 //! that is broken; accepted fields keep their values and indexing policies;
 //! the request control data takes its authority from `:authority`, else from
-//! `Host`, and fails only without either for `http` and `https`; written as
-//! pseudo-header fields again, it reads back as the same control data; and
-//! other field names are checked for uppercase letters and for the
-//! connection-specific names.
+//! `Host`, and fails only without either, for `http` and `https` or for a path
+//! that starts with `//` (RFC 3986 §3.3); written as pseudo-header fields
+//! again, it reads back as the same control data; and other field names are
+//! checked for uppercase letters and for the connection-specific names.
 #![no_main]
 
 use bytes::Bytes;
 use iku_fuzz::uri;
 use iku_pseudo_headers::{
-    MethodField, MissingStatusError, Part as Http, PseudoHeaderCollector, PseudoHeaderKind,
-    PseudoHeadersPart, ReadPseudoHeaderError, RequestPseudoHeaders, RequestPseudoHeadersError,
+    IntoRequestControlError, MethodField, MissingStatusError, Part as Http, PseudoHeaderCollector,
+    PseudoHeaderKind, PseudoHeadersPart, ReadPseudoHeaderError, RequestPseudoHeaders,
+    RequestPseudoHeadersError,
 };
 use iku_pseudo_headers_extended_connect::{ExtendedConnect, Part, RequestError};
 use iku_semantics::{
     connection,
     field::{FieldIndexing, FieldName, LowercaseFieldNameError, WithIndexing},
     head::RequestControlError,
+    target::TargetUriError,
 };
 use iku_uri::Authority;
 use libfuzzer_sys::fuzz_target;
@@ -408,12 +410,24 @@ fn write_extended(headers: &ExtendedConnect, seen: &Seen<'_>, host: Option<&Line
     out
 }
 
-fn needs_authority(seen: &Seen<'_>, host: Option<&Line>) -> bool {
-    seen.get(b":authority").is_none()
-        && host.is_none()
-        && seen
-            .get(b":scheme")
-            .is_some_and(|s| uri::default_port(&s.value).is_some())
+/// The rule that the target of an accepted request breaks for want of an
+/// authority. With one, a path may start with `//`, as in the URI
+/// `https://a//b`.
+fn broken_target(seen: &Seen<'_>, host: Option<&Line>) -> Option<&'static str> {
+    if seen.get(b":authority").or(host).is_some() {
+        return None;
+    }
+    let http = seen
+        .get(b":scheme")
+        .is_some_and(|s| uri::default_port(&s.value).is_some());
+    let double_slash = seen
+        .get(b":path")
+        .is_some_and(|p| p.value.starts_with(b"//"));
+    if http {
+        Some("authority")
+    } else {
+        double_slash.then_some("double slash")
+    }
 }
 
 fn host_authority(host: Option<&Line>) -> Option<WithIndexing<Authority>> {
@@ -446,15 +460,20 @@ fn check_request(lines: &[Line], host: Option<&Line>) {
 
 /// An accepted request: its control data, and what it is written as.
 fn check_headers(headers: RequestPseudoHeaders, seen: &Seen<'_>, host: Option<&Line>) {
-    let connect = seen.get(b":method").unwrap().value == b"CONNECT";
+    let broken = broken_target(seen, host);
     let control = match headers.into_control(host_authority(host)) {
         Ok(control) => control,
-        Err(_) => {
-            assert!(!connect && needs_authority(seen, host));
+        Err(error) => {
+            let rule = match error {
+                IntoRequestControlError::MissingAuthority { .. } => "authority",
+                IntoRequestControlError::DoubleSlashPath { .. } => "double slash",
+                error => panic!("{error:?}"),
+            };
+            assert_eq!(Some(rule), broken);
             return;
         }
     };
-    assert!(connect || !needs_authority(seen, host));
+    assert_eq!(broken, None);
     let written = write_request(&RequestPseudoHeaders::from(&control), seen, host);
     let mut collector =
         PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request).unwrap();
@@ -499,11 +518,20 @@ fn check_extended(lines: &[Line], host: Option<&Line>) {
         Sum2::V1(headers) => headers,
         Sum2::Next(never) => match never {},
     };
+    let broken = broken_target(&seen, host);
     let control = match headers.into_control(host_authority(host)) {
         Ok(control) => control,
-        Err(_) => return assert!(needs_authority(&seen, host)),
+        Err(error) => {
+            let rule = match error {
+                TargetUriError::MissingAuthority { .. } => "authority",
+                TargetUriError::DoubleSlashPath { .. } => "double slash",
+                error => panic!("{error:?}"),
+            };
+            assert_eq!(Some(rule), broken);
+            return;
+        }
     };
-    assert!(!needs_authority(&seen, host));
+    assert_eq!(broken, None);
     let written = write_extended(&ExtendedConnect::from(&control), &seen, host);
     let mut collector = new();
     for (index, line) in written.iter().enumerate() {
