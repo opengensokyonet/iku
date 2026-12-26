@@ -43,18 +43,24 @@ impl<D: AsBuf> ParseField<D> for AvailableProtocolsKey {
         if values.peek().is_none() {
             return Ok(None);
         }
-        let mut protocols = Vec::new();
-        for (member, parsed) in List::members_from_values(values).enumerate() {
-            match parsed.context(NotListSnafu)? {
-                ListMember::Item(item) => match item.into_parts().0 {
-                    BareItem::String(protocol) => protocols.push(protocol),
-                    _ => return MemberNotStringSnafu { member }.fail(),
-                },
-                ListMember::InnerList(_) => return MemberNotStringSnafu { member }.fail(),
-            }
-        }
-        Ok(Some(AvailableProtocols(protocols)))
+        collect_protocols(List::members_from_values(values)).map(Some)
     }
+}
+
+fn collect_protocols(
+    members: impl Iterator<Item = Result<ListMember, FieldLinesError>>,
+) -> Result<AvailableProtocols, AvailableProtocolsError> {
+    let mut protocols = Vec::new();
+    for (member, parsed) in members.enumerate() {
+        match parsed.context(NotListSnafu)? {
+            ListMember::Item(item) => match item.into_parts().0 {
+                BareItem::String(protocol) => protocols.push(protocol),
+                _ => return MemberNotStringSnafu { member }.fail(),
+            },
+            ListMember::InnerList(_) => return MemberNotStringSnafu { member }.fail(),
+        }
+    }
+    Ok(AvailableProtocols(protocols))
 }
 
 impl<L: Field> ReadField<AvailableProtocolsKey> for FieldSection<L> {
@@ -72,7 +78,10 @@ impl<L: Field> ReadField<AvailableProtocolsKey> for FieldSection<L> {
         _: AvailableProtocolsKey,
     ) -> Result<Option<AvailableProtocols>, AvailableProtocolsError> {
         let name = AvailableProtocolsKey::name();
-        AvailableProtocolsKey::parse_field(self.get_all(&name).map(FieldValue::from))
+        if !self.contains(&name) {
+            return Ok(None);
+        }
+        collect_protocols(List::members(self, &name)).map(Some)
     }
 }
 

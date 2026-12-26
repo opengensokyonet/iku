@@ -1,5 +1,7 @@
 use super::*;
 use alloc::{string::ToString, vec};
+use bytes::Buf;
+use core::cell::Cell;
 use iku_semantics::field::FieldIndexing;
 use iku_structured_fields::SyntaxError;
 
@@ -99,6 +101,88 @@ fn duplicates_and_spelling_are_kept() {
 fn escapes_in_a_string_are_decoded() {
     let protocols = read(&["\"a\\\"b\", \"c\\\\d\""]).unwrap().unwrap();
     assert_eq!(texts(&protocols), ["a\"b", "c\\d"]);
+}
+
+// Each byte is a segment. Even a seek over a prefix must visit every
+// segment in it, and all cursors over the line share the counter.
+#[derive(Clone, Copy)]
+struct Segments<'a> {
+    bytes: &'a [u8],
+    visits: &'a Cell<usize>,
+}
+
+impl AsBuf for Segments<'_> {
+    type Buf<'a>
+        = Self
+    where
+        Self: 'a;
+
+    fn as_buf(&self) -> Self {
+        *self
+    }
+}
+
+impl Buf for Segments<'_> {
+    fn remaining(&self) -> usize {
+        self.bytes.len()
+    }
+
+    fn chunk(&self) -> &[u8] {
+        &self.bytes[..self.bytes.len().min(1)]
+    }
+
+    fn advance(&mut self, count: usize) {
+        for _ in 0..count {
+            self.bytes = &self.bytes[1..];
+            self.visits.set(self.visits.get() + 1);
+        }
+    }
+}
+
+fn read_segments(
+    bytes: &[u8],
+    visits: &Cell<usize>,
+) -> Result<Option<AvailableProtocols>, AvailableProtocolsError> {
+    let mut fields = FieldSection::new();
+    let value = FieldValue::new(Segments { bytes, visits }).unwrap();
+    fields.append(FieldLine::with_default_indexing(name(), value));
+    visits.set(0); // Exclude field value validation.
+    fields.read_field(AvailableProtocolsKey)
+}
+
+#[test]
+fn segment_visits_grow_linearly_with_the_number_of_members() {
+    fn visits(members: usize) -> usize {
+        let mut line = b"\"p\",".repeat(members);
+        line.pop();
+        let count = Cell::new(0);
+        let protocols = read_segments(&line, &count).unwrap().unwrap();
+        assert_eq!(protocols.protocols().len(), members);
+        assert!(count.get() >= line.len());
+        count.get()
+    }
+
+    let short = visits(128);
+    let long = visits(256);
+    assert!(long <= short * 5 / 2, "{short} -> {long} visits");
+}
+
+#[test]
+fn quoted_strings_and_late_errors_cross_segments() {
+    let visits = Cell::new(0);
+    assert_eq!(
+        read_segments(br#""a\"b", "c""#, &visits),
+        Ok(Some(available(&["a\"b", "c"])))
+    );
+    assert_eq!(
+        read_segments(br#""a\"b", "c"#, &visits),
+        Err(AvailableProtocolsError::NotList {
+            source: FieldLinesError::Syntax {
+                line: 0,
+                source: SyntaxError::UnclosedString { index: 8 },
+            },
+        })
+    );
 }
 
 #[test]
