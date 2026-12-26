@@ -1,8 +1,8 @@
 //! Reading one capsule as a header, in stages, or as a complete value.
 
-use super::{Capsule, CapsuleTypeError};
+use super::{Capsule, ChangeCapsuleTypeError};
 use crate::{CapsuleHeader, ReadCapsuleHeaderError, ReadCapsuleHeaderExt as _};
-use core::{num::NonZeroU64, pin::Pin};
+use core::{fmt, num::NonZeroU64, pin::Pin};
 use nitori_call::{AccessPlan, ProvideAccess, Receiver, ReceiverAccess, ReceiverFamily};
 use nitori_codec::{
     DecodeFrom, DecodeOn,
@@ -73,9 +73,9 @@ impl<A: ReceiverAccess> ProvideAccess for CapsulePayload<A> {
 }
 
 /// A decoder expecting a capsule could not read its header as the chosen type.
-#[derive(Debug, Snafu)]
+#[derive(Snafu)]
 #[snafu(module)]
-pub enum DecodeCapsuleError<E, T> {
+pub enum DecodeCapsuleError<E, T, M = ()> {
     /// There was no capsule. Use [`crate::read_capsule_header`] to accept
     /// a clean end between capsules.
     #[snafu(display("expected a capsule before the end of the stream"))]
@@ -86,11 +86,12 @@ pub enum DecodeCapsuleError<E, T> {
         /// Which field failed and why.
         source: ReadCapsuleHeaderError<E>,
     },
-    /// The type field did not match the requested type.
-    #[snafu(display("could not interpret the capsule type"))]
+    /// The type field did not match the requested type. The header was read,
+    /// and the value follows.
+    #[snafu(transparent)]
     Type {
-        /// Why the original type could not be represented.
-        source: CapsuleTypeError<T>,
+        /// The original header, and why its type could not be represented.
+        source: ChangeCapsuleTypeError<CapsuleHeader<M>, T>,
     },
 }
 
@@ -100,7 +101,7 @@ where
     M: Combine,
     T: Copy + Into<VarInt> + TryFrom<VarInt>,
 {
-    type Error = DecodeCapsuleError<<A::Family as Read>::Error, T::Error>;
+    type Error = DecodeCapsuleError<<A::Family as Read>::Error, T::Error, M>;
     type DecodingOn = impl Future<Output = Result<Self, Self::Error>>;
 
     fn decode_on(io: &'x mut A) -> Self::DecodingOn {
@@ -110,10 +111,7 @@ where
                 .await
                 .context(decode_capsule_error::HeaderSnafu)?
                 .ok_or(DecodeCapsuleError::End)?;
-            raw.try_into_type()
-                .map_err(|error| DecodeCapsuleError::Type {
-                    source: error.source,
-                })
+            Ok(raw.try_into_type()?)
         }
     }
 }
@@ -125,7 +123,7 @@ where
     M: Combine,
     T: Copy + Into<VarInt> + TryFrom<VarInt>,
 {
-    type Error = DecodeCapsuleError<<A::Family as Read>::Error, T::Error>;
+    type Error = DecodeCapsuleError<<A::Family as Read>::Error, T::Error, M>;
     type Decoded = KeepsIo<Self>;
     type DecodingOn = impl Future<Output = Result<Self::Decoded, Self::Error>>;
 
@@ -140,15 +138,27 @@ where
     }
 }
 
+// The metadata of the header does not have to be `Debug`, as in
+// `ChangeCapsuleTypeError`.
+impl<E: fmt::Debug, T: fmt::Debug, M> fmt::Debug for DecodeCapsuleError<E, T, M> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::End => f.write_str("End"),
+            Self::Header { source } => f.debug_struct("Header").field("source", source).finish(),
+            Self::Type { source } => f.debug_struct("Type").field("source", source).finish(),
+        }
+    }
+}
+
 /// A whole capsule did not decode.
-#[derive(Debug, Snafu)]
+#[derive(Snafu)]
 #[snafu(module)]
-pub enum DecodeWholeCapsuleError<E, T, P> {
+pub enum DecodeWholeCapsuleError<E, T, P, M = ()> {
     /// The header was absent, invalid or of a different type.
     #[snafu(transparent)]
     Header {
         /// Why the header did not decode.
-        source: DecodeCapsuleError<E, T>,
+        source: DecodeCapsuleError<E, T, M>,
     },
     /// The payload decoder failed within the declared length.
     #[snafu(display("could not decode the capsule payload"))]
@@ -165,6 +175,24 @@ pub enum DecodeWholeCapsuleError<E, T, P> {
     },
 }
 
+impl<E, T, P, M> fmt::Debug for DecodeWholeCapsuleError<E, T, P, M>
+where
+    E: fmt::Debug,
+    T: fmt::Debug,
+    P: fmt::Debug,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Header { source } => f.debug_struct("Header").field("source", source).finish(),
+            Self::Payload { source } => f.debug_struct("Payload").field("source", source).finish(),
+            Self::Remaining { remaining } => f
+                .debug_struct("Remaining")
+                .field("remaining", remaining)
+                .finish(),
+        }
+    }
+}
+
 /// Decodes the value through a source that ends at the capsule boundary.
 /// Every byte of the value must be consumed (RFC 9297 §3.3).
 impl<'x, A, T, P, M, E> DecodeOn<&'x mut A> for Capsule<T, P, M>
@@ -174,7 +202,7 @@ where
     T: Copy + Into<VarInt> + TryFrom<VarInt>,
     P: for<'q> DecodeFrom<ReadLimit<&'x mut A, u64, &'q mut u64>, Error = E>,
 {
-    type Error = DecodeWholeCapsuleError<<A::Family as Read>::Error, T::Error, E>;
+    type Error = DecodeWholeCapsuleError<<A::Family as Read>::Error, T::Error, E, M>;
     type DecodingOn = impl Future<Output = Result<Self, Self::Error>>;
 
     fn decode_on(io: &'x mut A) -> Self::DecodingOn {

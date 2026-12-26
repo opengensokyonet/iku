@@ -7,8 +7,9 @@ use core::{
     task::{Context, Poll},
 };
 use iku_capsule::{
-    Capsule, CapsuleHeader, CapsulePayload, CapsuleType, CapsuleTypeError, DecodeCapsuleError,
-    DecodeWholeCapsuleError, NewCapsuleError, ReadCapsuleHeaderError, ReadCapsuleHeaderHostExt,
+    Capsule, CapsuleHeader, CapsulePayload, CapsuleType, CapsuleTypeError, ChangeCapsuleTypeError,
+    DecodeCapsuleError, DecodeWholeCapsuleError, NewCapsuleError, ReadCapsuleHeaderError,
+    ReadCapsuleHeaderHostExt, SkipCapsuleValueHostExt as _,
 };
 use nitori_call::{DirectAccess, family_receiver};
 use nitori_codec::{payload::Chunks, prelude::*};
@@ -187,10 +188,62 @@ fn absent_malformed_and_unrecognized_headers_are_distinct() {
     let result = input.sync_decode_unpin::<Capsule<Notice, [u8; 1]>>();
     assert!(matches!(result, Err(DecodeWholeCapsuleError::Header {
         source: DecodeCapsuleError::Type {
-            source: CapsuleTypeError::Unrecognized { capsule_type, source },
+            source: ChangeCapsuleTypeError {
+                source: CapsuleTypeError::Unrecognized { capsule_type, source },
+                ..
+            },
         }
     }) if source.get() == 7 && capsule_type.get() == source));
     assert_eq!(input, &[9]);
+}
+
+/// The value of a capsule of an unknown type is skipped (RFC 9297 §3.2), so
+/// the error keeps its length. Both inputs hold the same bytes after the header.
+#[test]
+fn the_value_of_an_unrecognized_type_can_be_skipped() {
+    for (wire, next) in [([7u8, 2, 5, 0, 6, 0], 6), ([7, 0, 5, 0, 6, 0], 5)] {
+        let mut input = &wire[..];
+        let Err(DecodeCapsuleError::Type { source: error }) =
+            input.sync_decode_unpin::<CapsuleHeader<(), Notice>>()
+        else {
+            panic!("the type is unknown");
+        };
+        assert_eq!(error.original.capsule_type().get().get(), 7);
+        input
+            .sync_skip_capsule_value_unpin(error.original.length().get())
+            .unwrap();
+        let header = input.sync_read_capsule_header_unpin().unwrap().unwrap();
+        assert_eq!(header.capsule_type().get().get(), next);
+    }
+}
+
+#[test]
+fn metadata_without_debug_leaves_the_errors_usable() {
+    struct Opaque;
+    fn is_error<E: core::error::Error>() {}
+
+    is_error::<DecodeCapsuleError<!, !, Opaque>>();
+    is_error::<DecodeWholeCapsuleError<!, !, !, Opaque>>();
+}
+
+#[test]
+fn an_unrecognized_type_keeps_the_noncopy_metadata_of_the_header() {
+    let mut input = Marked {
+        wire: &[0x40, 7, 1, 9],
+        offset: 0,
+    };
+    let Err(DecodeWholeCapsuleError::Header {
+        source: DecodeCapsuleError::Type { source: error },
+    }) = send(
+        input.decode_unpin::<Capsule<Notice, Value<VarIntField<VarInt>, Positions>, Positions>>(),
+    )
+    else {
+        panic!("the type is unknown");
+    };
+    assert_eq!(input.offset, 3);
+    assert_eq!(error.original.capsule_type.value.width(), VarIntWidth::Two);
+    assert_eq!(error.original.capsule_type.metadata.0, [0, 1]);
+    assert_eq!(error.original.length.metadata.0, [2]);
 }
 
 // This deliberately lossy conversion accepts every number as zero.
