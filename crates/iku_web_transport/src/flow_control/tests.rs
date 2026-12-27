@@ -1,7 +1,7 @@
 use super::*;
 use crate::WebTransportCapsuleType;
 use alloc::{string::ToString, vec::Vec};
-use iku_capsule::{Capsule, CapsuleType, DecodeWholeCapsuleError};
+use iku_capsule::{Capsule, CapsuleType, DecodeTlvError, DecodeToEndError};
 use nitori_codec::prelude::*;
 use sakuya_var_int::{VarInt, VarIntWidth, stream::ReadVarIntError};
 
@@ -29,6 +29,12 @@ fn each_capsule_has_the_bytes_of_the_draft() {
             let mut input = out.as_slice();
             let read: Capsule<CapsuleType, $payload> = input.sync_decode_unpin().unwrap();
             assert_eq!(read, capsule);
+            assert_eq!(input, [0xff]);
+            let mut input = out.as_slice();
+            let typed: Capsule<WebTransportCapsuleType, $payload> =
+                input.sync_decode_unpin().unwrap();
+            assert_eq!(typed.header.capsule_type(), WebTransportCapsuleType::$kind);
+            assert_eq!(typed.try_into_type::<CapsuleType>().unwrap(), capsule);
             assert_eq!(input, [0xff]);
         }};
     }
@@ -111,8 +117,11 @@ fn a_length_that_differs_from_the_encoding_is_malformed() {
     let error = input
         .sync_decode_unpin::<Capsule<CapsuleType, MaxData>>()
         .unwrap_err();
-    let DecodeWholeCapsuleError::Payload {
-        source: ReadVarIntError::Incomplete { source },
+    let DecodeTlvError::Payload {
+        source:
+            DecodeToEndError::Value {
+                source: ReadVarIntError::Incomplete { source },
+            },
     } = error
     else {
         panic!("{error:?}");
@@ -127,9 +136,11 @@ fn a_length_that_differs_from_the_encoding_is_malformed() {
     assert!(
         matches!(
             error,
-            DecodeWholeCapsuleError::Payload {
-                source: DecodeMaximumStreamsError::Read {
-                    source: ReadVarIntError::Incomplete { .. }
+            DecodeTlvError::Payload {
+                source: DecodeToEndError::Value {
+                    source: DecodeMaximumStreamsError::Read {
+                        source: ReadVarIntError::Incomplete { .. }
+                    }
                 }
             }
         ),
@@ -141,10 +152,13 @@ fn a_length_that_differs_from_the_encoding_is_malformed() {
     let error = input
         .sync_decode_unpin::<Capsule<CapsuleType, StreamsBlocked>>()
         .unwrap_err();
-    let DecodeWholeCapsuleError::Remaining { remaining } = error else {
+    let DecodeTlvError::Payload {
+        source: DecodeToEndError::Unread { left },
+    } = error
+    else {
         panic!("{error:?}");
     };
-    assert_eq!(remaining.get(), 1);
+    assert_eq!(left.get(), var_int(1));
 }
 
 #[test]
@@ -179,4 +193,23 @@ fn a_stream_count_stops_at_2_60() {
     let mut input = wire;
     let limit: MaxData = input.sync_decode_unpin().unwrap();
     assert_eq!(limit.maximum_data(), var_int((1 << 60) + 1));
+}
+
+#[test]
+fn whole_capsule_preserves_the_stream_count_violation() {
+    let mut input = &[0x99, 0x0b, 0x4d, 0x3f, 8, 0xd0, 0, 0, 0, 0, 0, 0, 1, 99][..];
+    let error = input
+        .sync_decode_unpin::<Capsule<WebTransportCapsuleType, MaxStreams>>()
+        .unwrap_err();
+    let DecodeTlvError::Payload {
+        source:
+            DecodeToEndError::Value {
+                source: DecodeMaximumStreamsError::TooMany { source },
+            },
+    } = error
+    else {
+        panic!("{error:?}")
+    };
+    assert_eq!(source.value(), var_int((1 << 60) + 1));
+    assert_eq!(input, [99]);
 }

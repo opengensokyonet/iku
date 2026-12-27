@@ -118,7 +118,7 @@ impl CloseSessionTooShortError {
 /// takes it, so it never reads more than the limit allows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CloseSessionHeader<M = ()> {
-    header: CapsuleHeader<M>,
+    header: CapsuleHeader<CapsuleType, M>,
     message_len: usize,
 }
 
@@ -132,7 +132,7 @@ impl<M> CloseSessionHeader<M> {
     /// in the order of its variants. A receiver treats the capsule as
     /// malformed (RFC 9297 §3.3), and for a message that is too long resets
     /// the stream with H3_MESSAGE_ERROR (HTTP/3 §6).
-    pub fn new(header: CapsuleHeader<M>) -> Result<Self, CloseSessionHeaderError> {
+    pub fn new(header: CapsuleHeader<CapsuleType, M>) -> Result<Self, CloseSessionHeaderError> {
         let capsule_type = header.capsule_type();
         if WebTransportCapsuleType::from_capsule_type(capsule_type)
             != Some(WebTransportCapsuleType::CloseSession)
@@ -162,7 +162,7 @@ impl<M> CloseSessionHeader<M> {
     }
 
     /// The capsule header, as it was given.
-    pub const fn capsule_header(self) -> CapsuleHeader<M> {
+    pub const fn capsule_header(self) -> CapsuleHeader<CapsuleType, M> {
         self.header
     }
 

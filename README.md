@@ -40,7 +40,7 @@ iku implements the following RFCs and Internet-Drafts in its own code. Specifica
 
 Install [rustup](https://rustup.rs/). The repository pins `nightly-2026-12-22` with rustfmt, Clippy and the `x86_64-unknown-none` target in `rust-toolchain.toml`, the toolchain that the other Open Gensokyo Network repositories use; run commands from the repository root so rustup selects this toolchain. `iku_capsule` and `iku_web_transport` use the nightly feature `impl_trait_in_assoc_type`, which crates that define `nitori_call` operations or implement the `nitori_codec` traits `DecodeOn` and `EncodeOn` enable. `iku_web_transport` also uses `const_precise_live_drops` so that `CloseSessionHeader::capsule_header` can move the header and its metadata out of the checked value in a const context. Packages remain unpublished (`publish = false`).
 
-`snafu`, `nitori_bytes`, `nitori_iter`, `nitori_hetero`, `nitori_call`, `nitori_codec`, `nitori_io` and `sakuya_var_int` (the QUIC variable-length integers that the Capsule Type and Length use, from the sakuya repository) are Git dependencies pinned to specific commits in `Cargo.toml`. Cargo fetches them automatically.
+`snafu`, `nitori_bytes`, `nitori_iter`, `nitori_hetero`, `nitori_call`, `nitori_codec`, `nitori_io`, `nitori_tlv` and `sakuya_var_int` (the QUIC variable-length integers that the Capsule Type and Length use, from the sakuya repository) are Git dependencies pinned to specific commits in `Cargo.toml`. Cargo fetches them automatically.
 
 `serde_json` is a development dependency of `iku_structured_fields` only, for the HTTP working group's structured-field test vectors in `crates/iku_structured_fields/tests/vectors/` (BSD 3-Clause; source commit and license in that directory's `README.md`).
 

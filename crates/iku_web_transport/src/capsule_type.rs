@@ -1,6 +1,7 @@
 //! The capsule types that WebTransport registers.
 
 use iku_capsule::CapsuleType;
+use nitori_tlv::UnclaimedTypeError;
 use sakuya_var_int::VarInt;
 
 /// A capsule type that WebTransport registers in the "HTTP Capsule Types"
@@ -128,6 +129,20 @@ impl WebTransportCapsuleType {
 impl From<WebTransportCapsuleType> for CapsuleType {
     fn from(capsule_type: WebTransportCapsuleType) -> Self {
         capsule_type.capsule_type()
+    }
+}
+
+impl From<WebTransportCapsuleType> for VarInt {
+    fn from(kind: WebTransportCapsuleType) -> Self {
+        kind.capsule_type().get()
+    }
+}
+
+impl TryFrom<VarInt> for WebTransportCapsuleType {
+    type Error = UnclaimedTypeError<VarInt>;
+
+    fn try_from(raw: VarInt) -> Result<Self, Self::Error> {
+        Self::from_capsule_type(raw.into()).ok_or(UnclaimedTypeError { raw })
     }
 }
 

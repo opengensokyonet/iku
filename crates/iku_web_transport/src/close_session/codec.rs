@@ -17,8 +17,8 @@ use snafu::{IntoError, ResultExt, Snafu};
 /// (HTTP/3 §6): the 32-bit Application Error Code, then the Application Error
 /// Message, which takes up the rest of the value.
 ///
-/// The stream is at the start of the value, after the capsule header that
-/// [`iku_capsule::read_capsule_header`] read. The operation reads exactly the
+/// The stream is at the start of the value after decoding the
+/// [`iku_capsule::CapsuleHeader`]. The operation reads exactly the
 /// value, `4 + header.message_len()` bytes, and not into the next capsule,
 /// combining metadata separately for the code and the message. An empty
 /// message has the identity metadata. To retain the header's metadata, pass
@@ -36,7 +36,7 @@ use snafu::{IntoError, ResultExt, Snafu};
 /// If the operation is dropped before it completes, the stream stops
 /// at the first unread byte of the value. A caller that may drop it counts the
 /// bytes that it takes from the stream itself, for example by reading through
-/// a [`ReadLimit`](nitori_io::adapters::ReadLimit), to know where.
+/// a `nitori_io::adapters::ReadLimit`, to know where.
 #[call(sync)]
 pub async fn read_close_session<F: Read<Metadata: Combine>, A: ReceiverAccess<Family = F>>(
     io: &mut A,
@@ -126,8 +126,8 @@ impl<O> MapOptions<()> for BorrowedOptions<'_, O> {
 /// sink's merged report of the bytes written. Each field lends its own
 /// write options for all writes of that field.
 ///
-/// The header comes first, as written by [`iku_capsule::write_capsule_header`]
-/// for [`CloseSession::header`], whose length is this value's length.
+/// First encode the [`iku_capsule::CapsuleHeader`] obtained from
+/// [`CloseSession::header`] or retained from the incoming capsule.
 ///
 /// # Errors
 ///

@@ -4,17 +4,19 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 license.workspace = true
-description = "The Capsule Protocol (RFC 9297 §3): capsules read and written as nitori calls"
+description = "The Capsule Protocol (RFC 9297 §3) with bounded and whole-value codecs"
 
 [dependencies]
 iku_semantics.workspace = true
 iku_structured_fields.workspace = true
-bytes.workspace = true
 snafu.workspace = true
 nitori_call.workspace = true
 nitori_codec.workspace = true
 nitori_io.workspace = true
+nitori_tlv.workspace = true
 sakuya_var_int.workspace = true
 
 [dev-dependencies]
+bytes.workspace = true
+nitori_hetero.workspace = true
 nitori_io = { workspace = true, features = ["std"] }

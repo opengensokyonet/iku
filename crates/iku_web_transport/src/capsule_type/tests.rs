@@ -29,6 +29,8 @@ fn code_points_are_the_registered_ones() {
     for (kind, code_point) in registered {
         assert_eq!(kind.capsule_type(), type_of(code_point), "{kind:?}");
         assert_eq!(CapsuleType::from(kind), type_of(code_point));
+        assert_eq!(VarInt::from(kind), type_of(code_point).get());
+        assert_eq!(T::try_from(type_of(code_point).get()), Ok(kind));
         assert_eq!(
             WebTransportCapsuleType::from_capsule_type(type_of(code_point)),
             Some(kind)
@@ -70,6 +72,11 @@ fn other_types_are_not_registered_by_webtransport() {
         0x190B4D45,
         (1 << 62) - 1,
     ] {
+        let raw = type_of(value).get();
+        assert_eq!(
+            WebTransportCapsuleType::try_from(raw),
+            Err(UnclaimedTypeError { raw })
+        );
         assert_eq!(
             WebTransportCapsuleType::from_capsule_type(type_of(value)),
             None,

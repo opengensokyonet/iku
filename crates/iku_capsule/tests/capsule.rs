@@ -1,5 +1,8 @@
 //! Constructing, interpreting and forwarding one RFC 9297 capsule.
 
+mod support;
+use support::run_ready;
+
 use bytes::BufMut;
 use core::{
     num::NonZeroUsize,
@@ -7,18 +10,13 @@ use core::{
     task::{Context, Poll},
 };
 use iku_capsule::{
-    Capsule, CapsuleHeader, CapsulePayload, CapsuleType, CapsuleTypeError, ChangeCapsuleTypeError,
-    DecodeCapsuleError, DecodeWholeCapsuleError, NewCapsuleError, ReadCapsuleHeaderError,
-    ReadCapsuleHeaderHostExt, SkipCapsuleValueExt as _, SkipCapsuleValueHostExt as _,
+    Capsule, CapsuleHeader, CapsulePayload, CapsuleType, DecodeTlvError, DecodeToEndError,
+    NewTlvError, PayloadError, ReadHeaderError, TypeFieldError,
 };
 use nitori_call::{DirectAccess, family_receiver};
 use nitori_codec::{payload::Chunks, prelude::*};
-use nitori_io::{Combine, KnownLen, Read, ReadSegment, Value, adapters::Chunked};
+use nitori_io::{Combine, KnownLen, Read, ReadSegment, Value, adapters::ReadSkip};
 use sakuya_var_int::{VarInt, VarIntField, VarIntWidth};
-
-fn send<F: Future + Send>(future: F) -> F::Output {
-    nitori_call::__private::run_sync(future)
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Notice {
@@ -57,13 +55,13 @@ fn known_and_queried_lengths_produce_the_same_shortest_capsule() {
         source: DirectAccess(&b"abc"[..]),
         chunk_maximum: NonZeroUsize::MIN,
     };
-    let queried = send(Capsule::new_async(Notice::Ping, chunks)).unwrap();
+    let queried = run_ready(Capsule::new_async(Notice::Ping, chunks)).unwrap();
     assert_eq!(queried.header, original.header);
     let mut wire = Vec::new();
     wire.sync_encode_unpin(queried).unwrap();
     assert_eq!(wire, b"\x05\x03abc");
     let mut input = wire.as_slice();
-    let decoded = send(input.decode_unpin::<Capsule<Notice, [u8; 3]>>()).unwrap();
+    let decoded = run_ready(input.decode_unpin::<Capsule<Notice, [u8; 3]>>()).unwrap();
     assert_eq!(decoded, original);
     assert!(input.is_empty());
 }
@@ -82,13 +80,13 @@ fn lengths_use_the_full_wire_range_before_any_payload_is_needed() {
     let maximum = VarInt::MAX.get();
     let capsule = Capsule::new(CapsuleType::new(VarInt::MAX), Measure(maximum)).unwrap();
     assert_eq!(capsule.header.length(), VarInt::MAX);
-    assert_eq!(capsule.known_len(), maximum + 16);
-    let NewCapsuleError::TooLong { source } =
+    assert_eq!(capsule.known_len(), u128::from(maximum) + 16);
+    let NewTlvError::Length { source } =
         Capsule::new(Notice::Ping, Measure(maximum + 1)).unwrap_err();
     assert_eq!(source.value(), maximum + 1);
     assert!(matches!(
-        send(Capsule::new_async(Notice::Pong, DirectAccess(Measure(u64::MAX)))),
-        Err(NewCapsuleError::TooLong { source }) if source.value() == u64::MAX
+        run_ready(Capsule::new_async(Notice::Pong, DirectAccess(Measure(u64::MAX)))),
+        Err(NewTlvError::Length { source }) if source.value() == u64::MAX
     ));
 }
 
@@ -96,18 +94,18 @@ fn lengths_use_the_full_wire_range_before_any_payload_is_needed() {
 fn a_staged_value_lends_only_its_payload_and_returns_the_original_source() {
     // The type is two bytes, the length four. A second capsule follows.
     let wire: &[u8] = &[0x40, 5, 0x80, 0, 0, 2, 7, 8, 6, 0];
-    let first = send(Capsule::<CapsuleType, CapsulePayload<_>>::decode_from(wire)).unwrap();
+    let first = run_ready(Capsule::<CapsuleType, CapsulePayload<_>>::decode_from(wire)).unwrap();
     let first = first.try_into_type::<Notice>().unwrap();
     assert_eq!(first.header.capsule_type(), Notice::Ping);
     assert_eq!(first.header.capsule_type_field().width(), VarIntWidth::Two);
     assert_eq!(first.header.length_field().width(), VarIntWidth::Four);
     assert_eq!(first.known_len(), 8);
     let mut payload = first.payload.into_source().unwrap_err();
-    assert_eq!(payload.remaining(), 2);
+    assert_eq!(payload.remaining().get(), 2);
     assert_eq!(payload.sync_decode_unpin::<[u8; 1]>().unwrap(), [7]);
-    assert_eq!(payload.remaining(), 1);
+    assert_eq!(payload.remaining().get(), 1);
     assert_eq!(payload.sync_decode_unpin::<[u8; 1]>().unwrap(), [8]);
-    assert_eq!(payload.remaining(), 0);
+    assert_eq!(payload.remaining().get(), 0);
     assert!(payload.sync_decode_unpin::<[u8; 1]>().is_err());
     let mut rest = payload.into_source().unwrap();
     let empty = rest
@@ -121,7 +119,7 @@ fn a_staged_value_lends_only_its_payload_and_returns_the_original_source() {
 fn forwarding_a_staged_payload_preserves_the_wire_and_does_not_copy_the_next_header() {
     let wire: &[u8] = &[0x40, 5, 0x40, 3, 1, 2, 3, 6, 0];
     let mut source = DirectAccess(wire);
-    let capsule = send(Capsule::<Notice, CapsulePayload<_>>::decode_from(
+    let capsule = run_ready(Capsule::<Notice, CapsulePayload<_>>::decode_from(
         &mut source,
     ))
     .unwrap();
@@ -137,13 +135,13 @@ fn forwarding_a_staged_payload_preserves_the_wire_and_does_not_copy_the_next_hea
 
 #[test]
 fn a_short_source_cannot_be_taken_for_the_next_capsule() {
-    let mut payload = send(Capsule::<Notice, CapsulePayload<_>>::decode_from(
+    let mut payload = run_ready(Capsule::<Notice, CapsulePayload<_>>::decode_from(
         &[5, 2, 9][..],
     ))
     .unwrap()
     .payload;
     assert!(payload.sync_decode_unpin::<[u8; 2]>().is_err());
-    assert_eq!(payload.into_source().unwrap_err().remaining(), 1);
+    assert_eq!(payload.into_source().unwrap_err().remaining().get(), 1);
 }
 
 #[test]
@@ -152,78 +150,77 @@ fn a_complete_decoder_must_consume_exactly_the_declared_value() {
     let error = input
         .sync_decode_unpin::<Capsule<Notice, [u8; 1]>>()
         .unwrap_err();
-    assert!(
-        matches!(error, DecodeWholeCapsuleError::Remaining { remaining } if remaining.get() == 1)
-    );
+    assert!(matches!(error, DecodeTlvError::Payload {
+            source: DecodeToEndError::Unread { left }
+        } if left.get().get() == 1));
     assert_eq!(input, &[2, 6, 0]);
     let mut input: &[u8] = &[5, 2, 1, 2, 6, 0];
     assert!(matches!(
         input.sync_decode_unpin::<Capsule<Notice, [u8; 3]>>(),
-        Err(DecodeWholeCapsuleError::Payload { .. })
+        Err(DecodeTlvError::Payload {
+            source: DecodeToEndError::Value { .. }
+        })
     ));
     assert_eq!(input, &[6, 0]);
     let mut input: &[u8] = &[5, 2, 1];
     assert!(matches!(
         input.sync_decode_unpin::<Capsule<Notice, [u8; 2]>>(),
-        Err(DecodeWholeCapsuleError::Payload { .. })
+        Err(DecodeTlvError::Payload {
+            source: DecodeToEndError::Value { .. }
+        })
     ));
 }
 
 #[test]
 fn absent_malformed_and_unrecognized_headers_are_distinct() {
     let mut input: &[u8] = &[];
-    assert!(input.sync_read_capsule_header_unpin().unwrap().is_none());
-    assert!(matches!(
-        input.sync_decode_unpin::<CapsuleHeader>(),
-        Err(DecodeCapsuleError::End)
-    ));
-    let mut input: &[u8] = &[5, 0x40];
-    assert!(matches!(
-        input.sync_decode_unpin::<CapsuleHeader<(), Notice>>(),
-        Err(DecodeCapsuleError::Header {
-            source: ReadCapsuleHeaderError::Length { .. }
-        })
-    ));
+    assert!(
+        input
+            .sync_decode_unpin::<Option<CapsuleHeader>>()
+            .unwrap()
+            .is_none()
+    );
+    assert!(matches!(input.sync_decode_unpin::<CapsuleHeader>(),
+        Err(ReadHeaderError::Type { source }) if source.is_incomplete() && source.completed() == 0));
+    let mut input: &[u8] = &[7, 0x40];
+    assert!(matches!(input.sync_decode_unpin::<CapsuleHeader<Notice>>(),
+        Err(ReadHeaderError::Length { source }) if source.is_incomplete() && source.completed() == 1));
     let mut input: &[u8] = &[7, 1, 9];
     let result = input.sync_decode_unpin::<Capsule<Notice, [u8; 1]>>();
-    assert!(matches!(result, Err(DecodeWholeCapsuleError::Header {
-        source: DecodeCapsuleError::Type {
-            source: ChangeCapsuleTypeError {
-                source: CapsuleTypeError::Unrecognized { capsule_type, source },
-                ..
-            },
+    assert!(matches!(result, Err(DecodeTlvError::Header {
+        source: ReadHeaderError::InvalidType {
+            source: TypeFieldError::Unrecognized { value, source }, ..
         }
-    }) if source.get() == 7 && capsule_type.get() == source));
+    }) if source.get() == 7 && value == source));
     assert_eq!(input, &[9]);
 }
 
-/// The value of a capsule of an unknown type is skipped (RFC 9297 §3.2), so
-/// the error keeps its length. Both inputs hold the same bytes after the header.
 #[test]
 fn the_value_of_an_unrecognized_type_can_be_skipped() {
     for (wire, next) in [([7u8, 2, 5, 0, 6, 0], 6), ([7, 0, 5, 0, 6, 0], 5)] {
         let mut input = &wire[..];
-        let Err(DecodeCapsuleError::Type { source: error }) =
-            input.sync_decode_unpin::<CapsuleHeader<(), Notice>>()
+        let Err(ReadHeaderError::InvalidType { header, .. }) =
+            input.sync_decode_unpin::<CapsuleHeader<Notice>>()
         else {
-            panic!("the type is unknown");
+            panic!("the type is unknown")
         };
-        assert_eq!(error.original.capsule_type().get().get(), 7);
-        input
-            .sync_skip_capsule_value_unpin(error.original.length().get())
-            .unwrap();
-        let header = input.sync_read_capsule_header_unpin().unwrap().unwrap();
+        assert_eq!(header.r#type.value.get().get(), 7);
+        let mut rest =
+            run_ready(CapsulePayload::new(input, header.length.value.get()).finish()).unwrap();
+        let header = rest.sync_decode_unpin::<CapsuleHeader>().unwrap();
         assert_eq!(header.capsule_type().get().get(), next);
     }
 }
 
 #[test]
-fn metadata_without_debug_leaves_the_errors_usable() {
-    struct Opaque;
-    fn is_error<E: core::error::Error>() {}
-
-    is_error::<DecodeCapsuleError<!, !, Opaque>>();
-    is_error::<DecodeWholeCapsuleError<!, !, !, Opaque>>();
+fn skipping_a_truncated_datagram_preserves_the_full_shortfall() {
+    let value = run_ready(Capsule::<CapsuleType, CapsulePayload<_>>::decode_from(
+        &b"\0\xff\xff\xff\xff\xff\xff\xff\xffab"[..],
+    ))
+    .unwrap();
+    assert_eq!(value.header.capsule_type(), CapsuleType::DATAGRAM);
+    assert!(matches!(run_ready(value.payload.finish()),
+            Err(PayloadError::Truncated { missing }) if missing.get().get() == VarInt::MAX.get() - 2));
 }
 
 #[test]
@@ -232,18 +229,18 @@ fn an_unrecognized_type_keeps_the_noncopy_metadata_of_the_header() {
         wire: &[0x40, 7, 1, 9],
         offset: 0,
     };
-    let Err(DecodeWholeCapsuleError::Header {
-        source: DecodeCapsuleError::Type { source: error },
-    }) = send(
+    let Err(DecodeTlvError::Header {
+        source: ReadHeaderError::InvalidType { header, .. },
+    }) = run_ready(
         input.decode_unpin::<Capsule<Notice, Value<VarIntField<VarInt>, Positions>, Positions>>(),
     )
     else {
         panic!("the type is unknown");
     };
     assert_eq!(input.offset, 3);
-    assert_eq!(error.original.capsule_type.value.width(), VarIntWidth::Two);
-    assert_eq!(error.original.capsule_type.metadata.0, [0, 1]);
-    assert_eq!(error.original.length.metadata.0, [2]);
+    assert_eq!(header.r#type.value.width(), VarIntWidth::Two);
+    assert_eq!(header.r#type.metadata.0, [0, 1]);
+    assert_eq!(header.length.metadata.0, [2]);
 }
 
 // This deliberately lossy conversion accepts every number as zero.
@@ -272,12 +269,12 @@ fn failed_conversions_return_the_same_noncopy_payload_and_header() {
     let rejected = capsule.try_into_type::<Notice>().unwrap_err();
     assert!(matches!(
         rejected.source,
-        CapsuleTypeError::Unrecognized { .. }
+        TypeFieldError::Unrecognized { .. }
     ));
     let changed = rejected.original.try_into_type::<Zero>().unwrap_err();
     assert!(
-        matches!(changed.source, CapsuleTypeError::Changed {expected, actual}
-        if expected.get().get() == 7 && actual.get() == VarInt::ZERO)
+        matches!(changed.source, TypeFieldError::Changed { value, converted }
+        if value.get() == 7 && converted == VarInt::ZERO)
     );
     assert_eq!(changed.original.payload.as_ptr(), ptr);
     let mut output = Vec::new();
@@ -285,8 +282,9 @@ fn failed_conversions_return_the_same_noncopy_payload_and_header() {
     assert_eq!(output, wire);
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
-struct Positions(Vec<usize>);
+// Deliberately neither Debug nor Unpin. Diagnostics must not print metadata.
+#[derive(Default, PartialEq, Eq)]
+struct Positions(Vec<usize>, core::marker::PhantomPinned);
 impl Combine for Positions {
     fn combine(mut self, next: Self) -> Self {
         self.0.extend(next.0);
@@ -320,7 +318,7 @@ impl Read for Marked<'_> {
         input.offset += 1;
         Poll::Ready(Ok(Some(ReadSegment {
             count: NonZeroUsize::MIN,
-            metadata: Positions(vec![offset]),
+            metadata: Positions(vec![offset], core::marker::PhantomPinned),
         })))
     }
 }
@@ -332,19 +330,19 @@ fn an_owned_source_survives_nonempty_and_empty_unknown_capsules() {
         0x40, 8, 0x80, 0, 0, 0, // Unknown, empty.
         6, 1, 9, // Pong.
     ];
-    let mut source = DirectAccess(Chunked::new(Marked { wire, offset: 0 }, NonZeroUsize::MIN));
+    let mut source = ReadSkip::new(Marked { wire, offset: 0 });
     for (start, code, length) in [(0, 7, 2), (8, 8, 0)] {
-        let raw = send(Capsule::<CapsuleType, CapsulePayload<_>, Positions>::decode_from(source))
-            .unwrap();
-        let error = raw.try_into_type::<Notice>().unwrap_err();
+        let raw =
+            run_ready(Capsule::<CapsuleType, CapsulePayload<_>, Positions>::decode_from(source))
+                .unwrap();
+        let Err(error) = raw.try_into_type::<Notice>() else {
+            panic!("unknown notice")
+        };
         assert!(matches!(
             error.source,
-            CapsuleTypeError::Unrecognized { capsule_type, .. } if capsule_type.get().get() == code
+            TypeFieldError::Unrecognized { value, .. } if value.get() == code
         ));
-        let Capsule {
-            header,
-            mut payload,
-        } = error.original;
+        let Capsule { header, payload } = error.original;
         assert_eq!(header.capsule_type_field().width(), VarIntWidth::Two);
         assert_eq!(header.length_field().width(), VarIntWidth::Four);
         assert_eq!(header.capsule_type.metadata.0, [start, start + 1]);
@@ -352,24 +350,23 @@ fn an_owned_source_survives_nonempty_and_empty_unknown_capsules() {
             header.length.metadata.0,
             [start + 2, start + 3, start + 4, start + 5]
         );
-        assert_eq!(payload.remaining(), length);
-        send(payload.skip_capsule_value(payload.remaining())).unwrap();
-        source = payload.into_source().unwrap();
+        assert_eq!(payload.remaining().get(), length);
+        source = run_ready(payload.finish()).unwrap();
     }
-    let raw =
-        send(Capsule::<CapsuleType, CapsulePayload<_>, Positions>::decode_from(source)).unwrap();
+    let raw = run_ready(Capsule::<CapsuleType, CapsulePayload<_>, Positions>::decode_from(source))
+        .unwrap();
     let mut pong = raw.try_into_type::<Notice>().unwrap();
     assert_eq!(pong.header.capsule_type(), Notice::Pong);
     assert_eq!(pong.header.capsule_type.metadata.0, [14]);
     assert_eq!(pong.header.length.metadata.0, [15]);
     assert_eq!(
-        send(pong.payload.decode::<Value<[u8; 1], Positions>>())
+        run_ready(pong.payload.decode_to_end::<Value<[u8; 1], Positions>, _>())
             .unwrap()
             .value,
         [9]
     );
     let source = pong.payload.into_source().unwrap();
-    assert_eq!(source.into_inner().get_ref().offset, wire.len());
+    assert_eq!(source.get_ref().offset, wire.len());
 }
 
 #[test]
@@ -378,11 +375,11 @@ fn converting_a_whole_capsule_preserves_noncopy_metadata_field_by_field() {
         wire: &[0x40, 5, 0x80, 0, 0, 2, 0x40, 9, 6, 0],
         offset: 0,
     };
-    let capsule = send(
-        input
-            .decode_unpin::<Capsule<CapsuleType, Value<VarIntField<VarInt>, Positions>, Positions>>(
-            ),
-    )
+    let capsule = run_ready(input.decode_unpin::<Capsule<
+        CapsuleType,
+        Value<VarIntField<VarInt>, Positions>,
+        Positions,
+    >>())
     .unwrap()
     .try_into_type::<Notice>()
     .unwrap();
@@ -395,5 +392,132 @@ fn converting_a_whole_capsule_preserves_noncopy_metadata_field_by_field() {
     assert_eq!(
         capsule.header.without_metadata().capsule_type(),
         Notice::Ping
+    );
+}
+
+#[test]
+fn measuring_an_interrupted_value_reports_the_query_failure() {
+    let mut payload = CapsulePayload::new(DirectAccess(&b"x"[..]), 1u8.into());
+    assert!(run_ready(payload.decode::<[u8; 2], _>()).is_err());
+    assert!(matches!(
+        run_ready(Capsule::new_async(Notice::Ping, payload)),
+        Err(NewTlvError::Measure {
+            source: nitori_codec::PoisonError::Interrupted
+        })
+    ));
+}
+
+#[test]
+fn a_lossy_type_is_rejected_after_the_length_before_the_payload() {
+    let mut input = &[0x40, 7, 0x40, 1, 42][..];
+    let Err(ReadHeaderError::InvalidType { source, header }) =
+        input.sync_decode_unpin::<CapsuleHeader<Zero>>()
+    else {
+        panic!("expected a changed type")
+    };
+    assert_eq!(
+        source,
+        TypeFieldError::Changed {
+            value: VarInt::from_u32(7),
+            converted: VarInt::ZERO,
+        }
+    );
+    assert_eq!(header.r#type.value.width(), VarIntWidth::Two);
+    assert_eq!(header.length.value.width(), VarIntWidth::Two);
+    assert_eq!(header.length.value.get().get(), 1);
+    assert_eq!(input, [42]);
+}
+
+#[test]
+fn equality_includes_each_fields_metadata_and_removal_keeps_the_payload() {
+    let mut input = Marked {
+        wire: &[0x40, 5, 0x40, 1, 9],
+        offset: 0,
+    };
+    let capsule = input
+        .sync_decode_unpin::<Capsule<Notice, Value<[u8; 1], Positions>, Positions>>()
+        .unwrap();
+    let mut other = Marked {
+        wire: input.wire,
+        offset: 0,
+    }
+    .sync_decode_unpin::<CapsuleHeader<Notice, Positions>>()
+    .unwrap();
+    assert!(capsule.header == other);
+    other.capsule_type.metadata.0.swap(0, 1);
+    assert!(capsule.header != other);
+    other.capsule_type.metadata.0.swap(0, 1);
+    other.length.metadata.0.swap(0, 1);
+    assert!(capsule.header != other);
+    let stripped = capsule.without_metadata();
+    assert_eq!(stripped.header, other.without_metadata());
+    assert_eq!(stripped.header.known_len(), 4);
+    assert_eq!(stripped.payload.metadata.0, [4]);
+}
+
+#[test]
+fn encoded_length_does_not_require_copying_the_type() {
+    struct NonCopy;
+    fn assert_length<V: KnownLen<Length = u128>>() {}
+    assert_length::<CapsuleHeader<NonCopy>>();
+    assert_length::<Capsule<NonCopy, ()>>();
+}
+
+#[test]
+fn metadata_without_debug_preserves_header_and_envelope_diagnostics() {
+    use core::error::Error;
+
+    type Header = CapsuleHeader<Zero, Positions>;
+    type Staged = Capsule<Zero, CapsulePayload<Marked<'static>>, Positions>;
+    type Whole = Capsule<Zero, Value<[u8; 1], Positions>, Positions>;
+    type HeaderError =
+        <Header as DecodeFrom<nitori_call::ReceiverSlot<'static, Marked<'static>>>>::Error;
+
+    fn rejection<V, E: Error>(result: Result<V, E>) -> E {
+        let Err(error) = result else {
+            panic!("the conversion changed the type")
+        };
+        error
+    }
+
+    fn check_header(error: &HeaderError) {
+        assert_eq!(error.to_string(), "could not interpret type field");
+        let debug = format!("{error:?}");
+        assert!(debug.contains("InvalidType") && debug.contains("Changed"));
+        let source = error
+            .source()
+            .unwrap()
+            .downcast_ref::<TypeFieldError<!>>()
+            .unwrap();
+        assert_eq!(
+            *source,
+            TypeFieldError::Changed {
+                value: VarInt::from_u32(7),
+                converted: VarInt::ZERO,
+            }
+        );
+        let ReadHeaderError::InvalidType { header, .. } = error else {
+            panic!("{debug}")
+        };
+        assert_eq!(header.r#type.metadata.0, [0, 1]);
+        assert_eq!(header.length.metadata.0, [2]);
+    }
+
+    let input = || Marked {
+        wire: &[0x40, 7, 1, 42],
+        offset: 0,
+    };
+    check_header(&rejection(input().sync_decode_unpin::<Header>()));
+    check_header(&rejection(run_ready(Staged::decode_from(input()))));
+    let error = rejection(input().sync_decode_unpin::<Whole>());
+    assert!(matches!(error, DecodeTlvError::Header { .. }));
+    assert_eq!(error.to_string(), "could not decode header");
+    assert!(format!("{error:?}").contains("InvalidType"));
+    check_header(
+        error
+            .source()
+            .unwrap()
+            .downcast_ref::<HeaderError>()
+            .unwrap(),
     );
 }

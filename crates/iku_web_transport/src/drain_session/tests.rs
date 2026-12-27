@@ -1,6 +1,6 @@
 use super::*;
 use alloc::{string::ToString, vec::Vec};
-use iku_capsule::{ReadCapsuleHeaderHostExt as _, WriteCapsuleHeaderHostExt as _};
+use nitori_codec::prelude::*;
 use sakuya_var_int::{VarIntField, VarIntWidth};
 
 fn header_of(capsule_type: u64, length: u64) -> CapsuleHeader {
@@ -16,7 +16,7 @@ fn header_is_type_0x78ae_and_length_zero() {
     assert_eq!(header.capsule_type().get().get(), 0x78ae);
     assert_eq!(header.length(), VarInt::ZERO);
     let mut out = Vec::new();
-    out.sync_write_capsule_header_unpin(header).unwrap();
+    out.sync_encode_unpin(header).unwrap();
     assert_eq!(out, [0x80, 0x00, 0x78, 0xae, 0x00]);
 }
 
@@ -27,10 +27,9 @@ fn own_header_is_accepted_and_survives_the_wire() {
         Ok(DrainSession)
     );
     let mut out = Vec::new();
-    out.sync_write_capsule_header_unpin(DrainSession::header())
-        .unwrap();
+    out.sync_encode_unpin(DrainSession::header()).unwrap();
     let mut input = out.as_slice();
-    let read = input.sync_read_capsule_header_unpin().unwrap().unwrap();
+    let read = input.sync_decode_unpin::<CapsuleHeader>().unwrap();
     assert_eq!(DrainSession::from_header(read), Ok(DrainSession));
     assert!(input.is_empty());
 }

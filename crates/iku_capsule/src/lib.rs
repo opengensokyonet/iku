@@ -9,16 +9,15 @@
 //! - [`Capsule`] decodes a whole value of a chosen type, or keeps the source
 //!   in a [`CapsulePayload`] for a caller that reads the value in steps.
 //!   Encoding limits the payload to its declared length.
-//! - [`read_capsule_header`] reads a [`CapsuleHeader`] ([`CapsuleType`] and
-//!   length, with the widths of their encodings), or ends at the end of the
-//!   stream;
-//! - [`CapsuleHeader::value_limit`] wraps the stream with the value's length
-//!   as its read quota. A parser can read at its own pace up to the end of
-//!   the value;
-//! - [`skip_capsule_value`] drops a value, or what is left of one;
-//! - [`write_capsule_header`] writes a header; the caller writes the value.
+//! - [`CapsuleHeader`] decodes both fields before checking the type. With
+//!   a `nitori_io::AtEnd` source, decode `Option<CapsuleHeader>`
+//!   for a clean end between capsules. Otherwise, only [`ReadHeaderError::Type`]
+//!   with `source.is_incomplete() && source.completed() == 0` means clean EOF.
+//! - [`WriteHeaderError`] reports progress within the failed field. For
+//!   [`WriteHeaderError::Length`], add the encoded type width to count from
+//!   the start of the header.
 //!
-//! A capsule of an unknown type is read like any other; an endpoint drops it
+//! A capsule of an unknown type is read like any other. An endpoint drops it
 //! and an intermediary forwards it unmodified (§3.2). The fields that say the
 //! protocol is in use and the ones that it forbids are in
 //! [`uses_capsule_protocol`], [`response_uses_capsule_protocol`] and
@@ -32,11 +31,11 @@
 //! protocol's type. Asking the decoder for that type directly can lose
 //! the source on a mismatch because the error returns only the header.
 //!
-//! On [`CapsuleTypeError::Unrecognized`], take the bounded payload from
-//! `error.original.payload`. At an endpoint, use [`skip_capsule_value`] to
-//! discard its [remaining bytes](CapsulePayload::remaining), then call
-//! [`CapsulePayload::into_source`] to read the next header. An empty payload
-//! can return the source immediately. Report [`CapsuleTypeError::Changed`]
+//! On [`TypeFieldError::Unrecognized`], take the bounded payload from
+//! `error.original.payload`. At an endpoint, use `payload.finish().await` to
+//! discard its remaining bytes with `nitori_io::Skip` and recover the
+//! source at the next header. An empty payload
+//! can return the source immediately. Report [`TypeFieldError::Changed`]
 //! separately, since the local type conversion changed the code point.
 //!
 //! # Reading and forwarding a complete capsule
@@ -65,8 +64,8 @@
 //!
 //! # Keeping field metadata when forwarding a header
 //!
-//! [`read_capsule_header`] combines the metadata of the bytes of each
-//! field separately. On output, [`write_capsule_header`] takes each field's
+//! [`CapsuleHeader`] combines the metadata of the bytes of each
+//! field separately. On output, the header encoder takes each field's
 //! metadata as its write options. If the sink takes unit options, use
 //! [`CapsuleHeader::without_metadata`] to keep both original widths while
 //! leaving the read metadata with the caller.
@@ -75,7 +74,8 @@
 //! Here the DATAGRAM type uses two bytes and the length uses one.
 //!
 //! ```
-//! use iku_capsule::{CapsuleHeader, CapsuleType, WriteCapsuleHeaderHostExt};
+//! use iku_capsule::{CapsuleHeader, CapsuleType};
+//! use nitori_codec::prelude::*;
 //! use nitori_io::Value;
 //! use sakuya_var_int::{VarInt, VarIntField, VarIntWidth};
 //!
@@ -90,7 +90,7 @@
 //!     },
 //! };
 //! let mut out = Vec::new();
-//! out.sync_write_capsule_header_unpin(header.without_metadata()).unwrap();
+//! out.sync_encode_unpin(header.without_metadata()).unwrap();
 //! assert_eq!(out, [0x40, 0, 3]);
 //! assert_eq!(header.capsule_type.metadata, 0..2);
 //! assert_eq!(header.length.metadata, 2..3);
@@ -103,40 +103,33 @@
 //! The package does not use the standard library; it needs `alloc`.
 //!
 //! [RFC 9297]: https://www.rfc-editor.org/rfc/rfc9297.html
-#![no_std]
+#![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 #![feature(impl_trait_in_assoc_type)]
 
+#[cfg(test)]
 extern crate alloc;
 
 mod capsule;
 mod capsule_type;
 mod fields;
-// `#[call]` generates an operation struct, its fields and extension traits
-// without documentation; the functions they come from are documented.
-#[allow(missing_docs)]
-mod read;
-#[allow(missing_docs)]
-mod write;
 
-pub use capsule::{
-    Capsule, CapsuleOutput, CapsulePayload, CapsulePayloadSink, CapsuleSink, CapsuleSinkView,
-    CapsuleTypeError, ChangeCapsuleTypeError, DecodeCapsuleError, DecodeWholeCapsuleError,
-    EncodeCapsuleError, NewCapsuleError, ShortCapsulePayloadError,
-};
+pub use capsule::{Capsule, CapsulePayload};
 pub use capsule_type::{CapsuleHeader, CapsuleType};
 pub use fields::{
     CapsuleMessageFieldError, CapsuleProtocolStatusError, capsule_protocol_field_name,
     capsule_protocol_field_value, check_capsule_message_fields, response_uses_capsule_protocol,
     uses_capsule_protocol,
 };
-pub use read::{
-    InvalidSkipProgressError, ReadCapsuleHeader, ReadCapsuleHeaderError, ReadCapsuleHeaderExt,
-    ReadCapsuleHeaderHostExt, SkipCapsuleValue, SkipCapsuleValueError, SkipCapsuleValueExt,
-    SkipCapsuleValueHostExt, SkipProgress, read_capsule_header, skip_capsule_value,
+pub use nitori_codec::payload::{
+    DecodeToEndError, EncodePayloadError, PayloadError, ShortPayloadError,
 };
-pub use write::{
-    WriteCapsuleHeader, WriteCapsuleHeaderError, WriteCapsuleHeaderExt, WriteCapsuleHeaderHostExt,
-    write_capsule_header,
+pub use nitori_tlv::{
+    ChangeTypeError, DecodeTlvError, EncodeTlvError, NewTlvError, ReadHeaderError, TlvOutput,
+    WriteHeaderError,
+};
+pub use sakuya_var_int::{
+    OutOfRangeError, TypeFieldError,
+    stream::{ReadVarIntError, WriteVarIntError},
 };

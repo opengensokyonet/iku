@@ -7,7 +7,7 @@ use alloc::{
     vec::Vec,
 };
 use bytes::Bytes;
-use iku_capsule::{ReadCapsuleHeaderHostExt as _, WriteCapsuleHeaderHostExt as _};
+use nitori_codec::prelude::*;
 use nitori_io::bridge::Std;
 use std::io;
 
@@ -68,7 +68,7 @@ fn close_header(length: u64) -> CapsuleHeader {
 /// The whole capsule: its header, then its value.
 fn encode(close_session: &CloseSession) -> Vec<u8> {
     let mut out = Vec::new();
-    out.sync_write_capsule_header_unpin(close_session.header().capsule_header())
+    out.sync_encode_unpin(close_session.header().capsule_header())
         .unwrap();
     out.sync_write_close_session_value_unpin(close_session)
         .unwrap();
@@ -282,7 +282,7 @@ fn write_to_a_full_sink_fails_in_the_code_or_the_message() {
 }
 
 fn read_all(mut input: &[u8]) -> (CloseSession, Vec<u8>) {
-    let header = input.sync_read_capsule_header_unpin().unwrap().unwrap();
+    let header = input.sync_decode_unpin::<CapsuleHeader>().unwrap();
     let header = CloseSessionHeader::new(header).unwrap();
     let value = input.sync_read_close_session_unpin(header).unwrap();
     (value, input.to_vec())
@@ -316,7 +316,7 @@ fn read_stops_at_the_end_of_the_value() {
 #[test]
 fn read_from_a_bytes_host() {
     let mut input = Bytes::from(encode(&close(5, "ok")));
-    let header = input.sync_read_capsule_header_unpin().unwrap().unwrap();
+    let header = input.sync_decode_unpin::<CapsuleHeader>().unwrap();
     let header = CloseSessionHeader::new(header).unwrap();
     assert_eq!(
         input.sync_read_close_session_unpin(header).unwrap(),
@@ -329,18 +329,19 @@ fn read_from_a_bytes_host() {
 fn read_across_reads_that_give_one_byte() {
     let bytes = encode(&close(0xdead_beef, "€ across reads"));
     let mut input = Std::new(OneByte(&bytes));
-    let header = input.sync_read_capsule_header_unpin().unwrap().unwrap();
+    let header = input.sync_decode_unpin::<CapsuleHeader>().unwrap();
     let header = CloseSessionHeader::new(header).unwrap();
     let read = input.sync_read_close_session_unpin(header).unwrap();
     assert_eq!(read, close(0xdead_beef, "€ across reads"));
     // Nothing is left of the capsule.
-    assert_eq!(input.sync_read_capsule_header_unpin().unwrap(), None);
+    assert!(matches!(input.sync_decode_unpin::<CapsuleHeader>(),
+            Err(iku_capsule::ReadHeaderError::Type { source }) if source.is_incomplete() && source.completed() == 0));
 }
 
 #[test]
 fn read_follows_the_header_call_on_the_same_stream() {
     let mut input: &[u8] = &[0x68, 0x43, 5, 0, 0, 0, 3, b'!'];
-    let header = input.sync_read_capsule_header_unpin().unwrap().unwrap();
+    let header = input.sync_decode_unpin::<CapsuleHeader>().unwrap();
     assert_eq!(header.capsule_type().get().get(), 0x2843);
     let header = CloseSessionHeader::new(header).unwrap();
     let value = input.sync_read_close_session_unpin(header).unwrap();
@@ -425,7 +426,7 @@ fn invalid_utf8_leaves_the_next_capsule_intact() {
         0x68, 0x43, 7, 0, 0, 0, 1, 0xff, b'a', b'b', // Invalid first message byte.
         0x68, 0x43, 6, 0, 0, 0, 2, b'o', b'k',
     ];
-    let header = input.sync_read_capsule_header_unpin().unwrap().unwrap();
+    let header = input.sync_decode_unpin::<CapsuleHeader>().unwrap();
     let checked = CloseSessionHeader::new(header).unwrap();
     assert!(matches!(
         input.sync_read_close_session_unpin(checked),

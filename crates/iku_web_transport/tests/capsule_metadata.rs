@@ -6,8 +6,7 @@ use core::{
     task::{Context, Poll, Waker},
 };
 use iku_capsule::{
-    Capsule, CapsuleType, ReadCapsuleHeaderHostExt, SkipCapsuleValueHostExt,
-    WriteCapsuleHeaderHostExt,
+    Capsule, CapsuleHeader, CapsulePayload, CapsuleType, ReadHeaderError, WriteHeaderError,
 };
 use iku_web_transport::{
     CloseSessionHeader, DrainSession, MaxStreams, ReadCloseSessionError, ReadCloseSessionHostExt,
@@ -15,6 +14,7 @@ use iku_web_transport::{
 };
 use nitori_call::family_receiver;
 use nitori_codec::prelude::*;
+use nitori_io::adapters::ReadChunkSkip;
 use nitori_io::{
     ChunkResult, ChunkSegment, Combine, Read, ReadChunk, ReadSegment, Write, WriteSegment,
 };
@@ -28,7 +28,7 @@ use std::{
 };
 
 #[derive(Debug, Default, PartialEq, Eq)]
-struct Positions(Vec<usize>);
+struct Positions(Vec<usize>, core::marker::PhantomPinned);
 
 impl Combine for Positions {
     fn combine(mut self, next: Self) -> Self {
@@ -52,7 +52,7 @@ impl Source<'_> {
         let Some(chunk) = self.bytes.get(self.position..=self.position) else {
             return Poll::Ready(Ok(None));
         };
-        let metadata = Positions(vec![self.position]);
+        let metadata = Positions(vec![self.position], core::marker::PhantomPinned);
         self.position += 1;
         Poll::Ready(Ok(Some(ChunkSegment { chunk, metadata })))
     }
@@ -164,7 +164,7 @@ impl Write<Positions> for Sink {
         sink.options.push(options.0.clone());
         Poll::Ready(Ok(Some(WriteSegment {
             count: NonZeroUsize::MIN,
-            report: Positions(vec![position]),
+            report: Positions(vec![position], core::marker::PhantomPinned),
         })))
     }
 }
@@ -212,7 +212,10 @@ fn resuming_at_each_byte_preserves_header_and_value_positions() {
             ..Source::default()
         };
         let (header, value) = resume_after_wake(async {
-            let header = input.read_capsule_header_unpin().await.unwrap().unwrap();
+            let header = input
+                .decode_unpin::<CapsuleHeader<CapsuleType, Positions>>()
+                .await
+                .unwrap();
             let checked = CloseSessionHeader::new(header).unwrap();
             let value = input
                 .read_close_session_unpin(checked.without_metadata())
@@ -229,7 +232,7 @@ fn resuming_at_each_byte_preserves_header_and_value_positions() {
         assert_eq!(value.application_error_message().as_str(), "雪!");
         assert_eq!(value.application_error_message.metadata.0, [10, 11, 12, 13]);
         assert_eq!(input.position, 14);
-        let drain = send(input.read_capsule_header_unpin()).unwrap().unwrap();
+        let drain = send(input.decode_unpin::<CapsuleHeader<CapsuleType, Positions>>()).unwrap();
         assert_eq!(
             DrainSession::from_header(drain.without_metadata()),
             Ok(DrainSession)
@@ -246,7 +249,7 @@ fn receiver_failure_after_wait_counts_bytes_inside_a_utf8_character() {
         interruption: Interruption::WaitThenFailAt(12),
         ..Source::default()
     };
-    let header = send(input.read_capsule_header_unpin()).unwrap().unwrap();
+    let header = send(input.decode_unpin::<CapsuleHeader<CapsuleType, Positions>>()).unwrap();
     let checked = CloseSessionHeader::new(header).unwrap();
     let error =
         resume_after_wake(input.read_close_session_unpin(checked.without_metadata())).unwrap_err();
@@ -262,7 +265,7 @@ fn receiver_failure_after_wait_counts_bytes_inside_a_utf8_character() {
 fn each_field_uses_its_own_bytes_and_options() {
     const fn original_header(
         checked: CloseSessionHeader<Positions>,
-    ) -> iku_capsule::CapsuleHeader<Positions> {
+    ) -> CapsuleHeader<CapsuleType, Positions> {
         checked.capsule_header()
     }
 
@@ -271,7 +274,7 @@ fn each_field_uses_its_own_bytes_and_options() {
         bytes,
         ..Source::default()
     };
-    let header = send(input.read_capsule_header_unpin()).unwrap().unwrap();
+    let header = send(input.decode_unpin::<CapsuleHeader<CapsuleType, Positions>>()).unwrap();
     assert_eq!(header.capsule_type.metadata.0, [0, 1]);
     assert_eq!(header.length.metadata.0, [2, 3]);
     let checked = CloseSessionHeader::new(header).unwrap();
@@ -294,7 +297,7 @@ fn each_field_uses_its_own_bytes_and_options() {
     let mut sink = Sink::default();
     let original = original_header(checked);
     assert_eq!(original.without_metadata(), copy.capsule_header());
-    let head = send(sink.write_capsule_header_unpin(original)).unwrap();
+    let head = send(sink.encode_unpin(original)).unwrap();
     let body = send(sink.write_close_session_value_unpin(&value)).unwrap();
     assert_eq!(head.0, [0, 1, 2, 3]);
     assert_eq!(body.0, [4, 5, 6, 7, 8, 9]);
@@ -314,7 +317,9 @@ fn empty_message_and_skipped_value_leave_the_next_fields_alone() {
         ],
         ..Source::default()
     };
-    let header = input.sync_read_capsule_header_unpin().unwrap().unwrap();
+    let header = input
+        .sync_decode_unpin::<CapsuleHeader<CapsuleType, Positions>>()
+        .unwrap();
     let checked = CloseSessionHeader::new(header).unwrap();
     let value = input
         .sync_read_close_session_unpin(checked.without_metadata())
@@ -328,20 +333,26 @@ fn empty_message_and_skipped_value_leave_the_next_fields_alone() {
     let report = sink.sync_write_close_session_value_unpin(&value).unwrap();
     assert_eq!(report.0, [0, 1, 2, 3]);
     assert_eq!(sink.options, vec![vec![3, 4, 5, 6]; 4]);
-    let unknown = input.sync_read_capsule_header_unpin().unwrap().unwrap();
+    let unknown = input
+        .sync_decode_unpin::<CapsuleHeader<CapsuleType, Positions>>()
+        .unwrap();
     assert_eq!(unknown.capsule_type.metadata.0, [7, 8]);
     assert_eq!(unknown.length.metadata.0, [9]);
-    input
-        .sync_skip_capsule_value_unpin(unknown.length().get())
+    let payload = CapsulePayload::new(ReadChunkSkip::new(&mut input), unknown.length());
+    send(payload.finish()).unwrap();
+    let drain = input
+        .sync_decode_unpin::<CapsuleHeader<CapsuleType, Positions>>()
         .unwrap();
-    let drain = input.sync_read_capsule_header_unpin().unwrap().unwrap();
     assert_eq!(
         DrainSession::from_header(drain.without_metadata()),
         Ok(DrainSession)
     );
     assert_eq!(drain.capsule_type.metadata.0, [13, 14, 15, 16]);
     assert_eq!(drain.length.metadata.0, [17, 18]);
-    assert!(input.sync_read_capsule_header_unpin().unwrap().is_none());
+    assert!(
+        matches!(input.sync_decode_unpin::<CapsuleHeader<CapsuleType, Positions>>(),
+            Err(ReadHeaderError::Type { source }) if source.is_incomplete() && source.completed() == 0)
+    );
 }
 
 #[test]
@@ -352,25 +363,33 @@ fn write_failure_counts_from_the_start_of_the_header_or_value_field() {
             bytes,
             ..Source::default()
         };
-        let header = input.sync_read_capsule_header_unpin().unwrap().unwrap();
+        let header = input
+            .sync_decode_unpin::<CapsuleHeader<CapsuleType, Positions>>()
+            .unwrap();
         let mut sink = Sink {
             interruption: Interruption::FailAt(position),
             ..Sink::default()
         };
         if position < 4 {
-            let error = sink.sync_write_capsule_header_unpin(header).unwrap_err();
-            assert_eq!(error.write_error().completed(), position);
-            assert_eq!(
-                error.write_error().host_error().unwrap().to_string(),
-                "sink failed"
-            );
+            let error = sink.sync_encode_unpin(header).unwrap_err();
+            let source = match error {
+                WriteHeaderError::Type { source } => {
+                    assert!(position < 2);
+                    source
+                }
+                WriteHeaderError::Length { source } => {
+                    assert!(position >= 2);
+                    source
+                }
+            };
+            assert_eq!(source.completed(), position % 2);
+            assert_eq!(source.host_error().unwrap().to_string(), "sink failed");
         } else {
             let checked = CloseSessionHeader::new(header).unwrap();
             let value = input
                 .sync_read_close_session_unpin(checked.without_metadata())
                 .unwrap();
-            sink.sync_write_capsule_header_unpin(checked.capsule_header())
-                .unwrap();
+            sink.sync_encode_unpin(checked.capsule_header()).unwrap();
             let error = sink
                 .sync_write_close_session_value_unpin(&value)
                 .unwrap_err();
@@ -398,7 +417,9 @@ fn resuming_a_short_write_keeps_the_field_options_and_progress() {
             bytes,
             ..Source::default()
         };
-        let header = input.sync_read_capsule_header_unpin().unwrap().unwrap();
+        let header = input
+            .sync_decode_unpin::<CapsuleHeader<CapsuleType, Positions>>()
+            .unwrap();
         let checked = CloseSessionHeader::new(header).unwrap();
         let value = input
             .sync_read_close_session_unpin(checked.without_metadata())
@@ -408,14 +429,14 @@ fn resuming_a_short_write_keeps_the_field_options_and_progress() {
             ..Sink::default()
         };
         let report = resume_after_wake(async {
-            let head = sink
-                .write_capsule_header_unpin(checked.capsule_header())
-                .await
-                .unwrap();
+            let head = sink.encode_unpin(checked.capsule_header()).await.unwrap();
             let body = sink.write_close_session_value_unpin(&value).await.unwrap();
             head.combine(body)
         });
-        assert_eq!(report, Positions((0..bytes.len()).collect()));
+        assert_eq!(
+            report,
+            Positions((0..bytes.len()).collect(), core::marker::PhantomPinned)
+        );
         assert_eq!(sink.bytes, bytes);
         for range in [0..2, 2..4, 4..8, 8..10] {
             for options in &sink.options[range.clone()] {

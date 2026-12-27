@@ -1,7 +1,11 @@
 //! Capsule types and headers (RFC 9297 §3.2).
 
 use core::fmt;
-use nitori_io::Value;
+use nitori_call::{DirectAccess, IntoReceiverAccess};
+use nitori_codec::{BorrowedIo, DecodeOn, EncodeOn, Widen, staged::MapOk};
+use nitori_io::{KnownLen, Value};
+use nitori_tlv::{ChangeTypeError, TlvHeader};
+use sakuya_var_int::TypeFieldError;
 use sakuya_var_int::{VarInt, VarIntField};
 
 /// The type of a capsule: a variable-length integer (RFC 9297 §3.2).
@@ -54,14 +58,14 @@ impl fmt::Display for CapsuleType {
 /// [`CapsuleHeader::with_widths`] the widths of its fields. Equality compares the
 /// widths and field metadata too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct CapsuleHeader<M = (), T = CapsuleType> {
+pub struct CapsuleHeader<T = CapsuleType, M = ()> {
     /// Capsule Type with its read metadata or write options.
     pub capsule_type: Value<VarIntField<T>, M>,
     /// Capsule Length with its read metadata or write options.
     pub length: Value<VarIntField<VarInt>, M>,
 }
 
-impl<T: Copy + Into<VarInt> + TryFrom<VarInt>> CapsuleHeader<(), T> {
+impl<T: Copy + Into<VarInt> + TryFrom<VarInt>> CapsuleHeader<T> {
     /// The header of a capsule of `capsule_type` whose value is `length`
     /// bytes, both in their shortest encodings.
     pub fn new(capsule_type: T, length: VarInt) -> Self {
@@ -72,7 +76,7 @@ impl<T: Copy + Into<VarInt> + TryFrom<VarInt>> CapsuleHeader<(), T> {
     }
 }
 
-impl<T> CapsuleHeader<(), T> {
+impl<T> CapsuleHeader<T> {
     /// The header with the type and the length in the widths that their
     /// fields hold.
     pub const fn with_widths(capsule_type: VarIntField<T>, length: VarIntField<VarInt>) -> Self {
@@ -89,9 +93,9 @@ impl<T> CapsuleHeader<(), T> {
     }
 }
 
-impl<M, T: Copy> CapsuleHeader<M, T> {
+impl<M, T: Copy> CapsuleHeader<T, M> {
     /// Copies both fields with their original widths, leaving their metadata here.
-    pub const fn without_metadata(&self) -> CapsuleHeader<(), T> {
+    pub const fn without_metadata(&self) -> CapsuleHeader<T> {
         CapsuleHeader::with_widths(self.capsule_type_field(), self.length_field())
     }
 
@@ -106,7 +110,7 @@ impl<M, T: Copy> CapsuleHeader<M, T> {
     }
 }
 
-impl<M, T> CapsuleHeader<M, T> {
+impl<M, T> CapsuleHeader<T, M> {
     /// The length of the value in bytes.
     pub const fn length(&self) -> VarInt {
         self.length.value.get()
@@ -115,6 +119,92 @@ impl<M, T> CapsuleHeader<M, T> {
     /// The length with the width of its encoding.
     pub const fn length_field(&self) -> VarIntField<VarInt> {
         self.length.value
+    }
+}
+
+type Header<T, M> = TlvHeader<VarIntField<T>, VarIntField<VarInt>, M>;
+
+impl<T, M> From<Header<T, M>> for CapsuleHeader<T, M> {
+    fn from(header: Header<T, M>) -> Self {
+        Self {
+            capsule_type: header.r#type,
+            length: header.length,
+        }
+    }
+}
+
+impl<T, M> From<CapsuleHeader<T, M>> for Header<T, M> {
+    fn from(header: CapsuleHeader<T, M>) -> Self {
+        Self {
+            r#type: header.capsule_type,
+            length: header.length,
+        }
+    }
+}
+
+impl<T: Copy + Into<VarInt> + TryFrom<VarInt>, M> CapsuleHeader<T, M> {
+    /// Changes only the type representation. A rejection or a change in
+    /// code point returns the original header with both fields intact.
+    #[expect(
+        clippy::type_complexity,
+        reason = "keep the TLV rejection and the field conversion error visible to callers"
+    )]
+    pub fn try_into_type<U>(
+        self,
+    ) -> Result<CapsuleHeader<U, M>, ChangeTypeError<Self, TypeFieldError<U::Error>>>
+    where
+        U: Copy + Into<VarInt> + TryFrom<VarInt>,
+    {
+        Header::from(self)
+            .try_into_type::<VarIntField<U>>()
+            .map(Into::into)
+            .map_err(|error| ChangeTypeError {
+                original: error.original.into(),
+                source: error.source,
+            })
+    }
+}
+
+impl<T, M> KnownLen for CapsuleHeader<T, M> {
+    type Length = u128;
+    fn known_len(&self) -> u128 {
+        Widen::<u128>::widen(self.capsule_type.known_len())
+            .saturating_add(Widen::widen(self.length.known_len()))
+    }
+}
+
+impl<T, M> IntoReceiverAccess for CapsuleHeader<T, M>
+where
+    Self: Unpin,
+{
+    type Access = DirectAccess<Self>;
+    fn into_receiver_access(self) -> Self::Access {
+        DirectAccess(self)
+    }
+}
+
+impl<A: BorrowedIo, T, M, E, F> DecodeOn<A> for CapsuleHeader<T, M>
+where
+    Header<T, M>: DecodeOn<A, Decoded = Header<T, M>, Error = E, DecodingOn = F>,
+    F: Future<Output = Result<Header<T, M>, E>>,
+{
+    type Error = E;
+    type DecodingOn = MapOk<F, fn(Header<T, M>) -> Self>;
+    fn decode_on(io: A) -> Self::DecodingOn {
+        MapOk::new(Header::decode_on(io), Self::from)
+    }
+}
+
+impl<A: BorrowedIo, T, M> EncodeOn<A> for CapsuleHeader<T, M>
+where
+    Header<T, M>: EncodeOn<A>,
+{
+    type Output = <Header<T, M> as EncodeOn<A>>::Output;
+    type Error = <Header<T, M> as EncodeOn<A>>::Error;
+    type Encoded = <Header<T, M> as EncodeOn<A>>::Encoded;
+    type EncodingOn = <Header<T, M> as EncodeOn<A>>::EncodingOn;
+    fn encode_on(self, io: A) -> Self::EncodingOn {
+        Header::from(self).encode_on(io)
     }
 }
 

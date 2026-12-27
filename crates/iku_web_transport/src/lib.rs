@@ -11,8 +11,12 @@
 //!
 //! [`WebTransportCapsuleType`] lists the capsule types that the two drafts
 //! register, as the union of their code points; the capsule header itself is
-//! [`iku_capsule::CapsuleHeader`]. The values of the capsules that HTTP/3 uses
-//! on the CONNECT stream are read and written here:
+//! [`iku_capsule::CapsuleHeader`]. Use `CapsuleHeader<WebTransportCapsuleType>`
+//! to require a registered type. For an extensible stream, decode with
+//! [`iku_capsule::CapsuleType`] first and use [`iku_capsule::Capsule::try_into_type`]
+//! to retain the payload on rejection.
+//!
+//! HTTP/3 uses these values on the CONNECT stream:
 //!
 //! - [`CloseSession`] is WT_CLOSE_SESSION (HTTP/3 §6): a 32-bit application
 //!   error code and a UTF-8 message of at most 1024 bytes, which takes up the
@@ -25,10 +29,9 @@
 //!   payloads of [`iku_capsule::Capsule`], which checks that the integer takes
 //!   up the whole value.
 //!
-//! The values of the other types, the capsules of WebTransport over HTTP/2,
-//! are not read here. Such a capsule is read as any capsule is, with
-//! [`iku_capsule::read_capsule_header`], and its value is read by the one that
-//! knows it or dropped with [`iku_capsule::skip_capsule_value`].
+//! For other types, decode an [`iku_capsule::Capsule`] with a bounded
+//! [`iku_capsule::CapsulePayload`]. The session can interpret the value or
+//! call `payload.finish().await` to skip it and recover the source.
 //!
 //! ## Reading a close and retaining its header
 //!
@@ -44,7 +47,8 @@
 //! options through reading and writing.
 //!
 //! ```
-//! use iku_capsule::{ReadCapsuleHeaderHostExt, WriteCapsuleHeaderHostExt};
+//! use iku_capsule::CapsuleHeader;
+//! use nitori_codec::prelude::*;
 //! use iku_web_transport::{
 //!     CloseSessionHeader, ReadCloseSessionHostExt, WriteCloseSessionValueHostExt,
 //! };
@@ -53,7 +57,7 @@
 //! // A two-byte encoding of length 6, a four-byte code and the message "ok".
 //! let wire: &[u8] = &[0x68, 0x43, 0x40, 6, 0, 0, 0, 7, b'o', b'k'];
 //! let mut input = wire;
-//! let header = input.sync_read_capsule_header_unpin().unwrap().unwrap();
+//! let header = input.sync_decode_unpin::<CapsuleHeader>().unwrap();
 //! let checked = CloseSessionHeader::new(header).unwrap();
 //! let close = input.sync_read_close_session_unpin(checked.without_metadata()).unwrap();
 //! assert_eq!(close.application_error_code(), 7);
@@ -65,7 +69,7 @@
 //! assert_eq!(original.length_field().width(), VarIntWidth::Two);
 //! assert_eq!(fresh.length_field().width(), VarIntWidth::One);
 //! let mut out = Vec::new();
-//! out.sync_write_capsule_header_unpin(original).unwrap();
+//! out.sync_encode_unpin(original).unwrap();
 //! out.sync_write_close_session_value_unpin(&close).unwrap();
 //! assert_eq!(out, wire);
 //! ```
@@ -94,11 +98,9 @@
 //! assert_eq!(read.payload.maximum_streams(), limit);
 //! ```
 //!
-//! A session that reads the header first and then picks the value to read limits
-//! the reads with [`iku_capsule::CapsuleHeader::value_limit`]. It has to check
-//! itself that no quota is left after the integer: the value types do not see
-//! the length of the capsule, and bytes left over make it malformed (RFC 9297
-//! §3.3).
+//! If the session chooses the decoder after reading the header, call
+//! `payload.decode_to_end::<MaxStreams, _>().await` on the bounded payload.
+//! This rejects trailing bytes after the integer (RFC 9297 §3.3).
 //!
 //! What the limits count, and whether a new one increases the last, is for
 //! the session to track. While flow control is not enabled for a session, it

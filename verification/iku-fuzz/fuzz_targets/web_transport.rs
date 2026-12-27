@@ -22,10 +22,7 @@
 //! reads back.
 #![no_main]
 
-use iku_capsule::{
-    CapsuleHeader, CapsuleType, ReadCapsuleHeaderHostExt, SkipCapsuleValueHostExt,
-    WriteCapsuleHeaderHostExt,
-};
+use iku_capsule::{CapsuleHeader, CapsulePayload, CapsuleType, PayloadError, ReadHeaderError};
 use iku_fuzz::{
     sf,
     source::{Source, Span, complete},
@@ -42,6 +39,8 @@ use iku_web_transport::{
     WriteCloseSessionValueHostExt,
 };
 use libfuzzer_sys::fuzz_target;
+use nitori_codec::prelude::*;
+use nitori_io::adapters::ReadChunkSkip;
 use sakuya_var_int::VarInt;
 
 const CLOSE: u64 = 0x2843;
@@ -106,9 +105,14 @@ fn check_stream(stream: &[u8], a: u8, b: u8, suspend: bool) {
         let rest = &stream[start..];
         let expected =
             varint::read(rest).and_then(|kind| Some((kind, varint::read(&rest[kind.width..])?)));
-        let header = match complete(polls, source.read_capsule_header_unpin()) {
-            Ok(Some(header)) => header.without_metadata(),
-            Ok(None) => {
+        let header = match complete(
+            polls,
+            source.decode_unpin::<CapsuleHeader<CapsuleType, Span>>(),
+        ) {
+            Ok(header) => header.without_metadata(),
+            Err(ReadHeaderError::Type { source })
+                if source.is_incomplete() && source.completed() == 0 =>
+            {
                 assert!(rest.is_empty(), "the stream has not ended");
                 break;
             }
@@ -130,12 +134,13 @@ fn check_stream(stream: &[u8], a: u8, b: u8, suspend: bool) {
             if length > available {
                 break;
             }
-            complete(polls, source.skip_capsule_value_unpin(length)).unwrap();
+            let value = CapsulePayload::new(ReadChunkSkip::new(&mut source), header.length());
+            complete(polls, value.finish()).unwrap();
             continue;
         };
-        let mut value = header.value_limit(&mut source);
+        let mut value = CapsulePayload::new(&mut source, header.length());
         let result = complete(polls, value.read_close_session_unpin(close));
-        let left = *value.quota();
+        let left = value.remaining().get();
         assert_eq!(length - left, length.min(available), "the value's bounds");
         let bytes = &stream[value_start..value_start + length.min(available) as usize];
         match result {
@@ -163,7 +168,7 @@ fn check_stream(stream: &[u8], a: u8, b: u8, suspend: bool) {
                 }
                 let again = CloseSession::new(code, session.into_application_error_message());
                 let mut written = Vec::new();
-                written.sync_write_capsule_header_unpin(header).unwrap();
+                written.sync_encode_unpin(header).unwrap();
                 written
                     .sync_write_close_session_value_unpin(&again)
                     .unwrap();
@@ -173,8 +178,13 @@ fn check_stream(stream: &[u8], a: u8, b: u8, suspend: bool) {
                 assert!(available < 4);
                 break;
             }
-            Err(ReadCloseSessionError::MessageIncomplete { .. }) => {
+            Err(ReadCloseSessionError::MessageReceiver {
+                source: PayloadError::Truncated { missing },
+                completed,
+            }) => {
                 assert!(available >= 4 && available < length);
+                assert_eq!(completed as u64, available - 4);
+                assert_eq!(missing.get().get(), length - available);
                 break;
             }
             Err(ReadCloseSessionError::MessageNotUtf8 { .. }) => {
@@ -205,7 +215,7 @@ fn check_constructed(a: u8, b: u8, bytes: &[u8]) {
     let close = CloseSession::new(code, message);
     let header = close.header().capsule_header();
     let mut wire = Vec::new();
-    wire.sync_write_capsule_header_unpin(header).unwrap();
+    wire.sync_encode_unpin(header).unwrap();
     wire.sync_write_close_session_value_unpin(&close).unwrap();
     let mut expected = varint::shortest(CLOSE);
     expected.extend(varint::shortest(length as u64 + 4));
@@ -223,9 +233,7 @@ fn check_constructed(a: u8, b: u8, bytes: &[u8]) {
     );
 
     let mut drain = Vec::new();
-    drain
-        .sync_write_capsule_header_unpin(DrainSession::header())
-        .unwrap();
+    drain.sync_encode_unpin(DrainSession::header()).unwrap();
     assert_eq!(drain, [0x80, 0, 0x78, 0xae, 0]);
     check_stream(&drain, a, b, false);
 }

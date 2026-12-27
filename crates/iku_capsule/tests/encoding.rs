@@ -1,6 +1,9 @@
 //! Whole-capsule output through the public codec entry points.
 #![feature(impl_trait_in_assoc_type)]
 
+mod support;
+use support::run_ready;
+
 use bytes::{Buf, BufMut};
 use core::{
     future::poll_fn,
@@ -8,7 +11,7 @@ use core::{
     pin::Pin,
     task::{Context, Poll},
 };
-use iku_capsule::{Capsule, CapsuleHeader, CapsuleType, EncodeCapsuleError};
+use iku_capsule::{Capsule, CapsuleHeader, CapsuleType, EncodePayloadError, EncodeTlvError};
 use nitori_call::{ReceiverAccess, family_receiver};
 use nitori_codec::prelude::*;
 use nitori_io::{
@@ -103,8 +106,11 @@ fn the_last_write_stops_at_the_boundary_after_a_loan() {
         before: b"a",
         after: b"cd",
     };
-    let Err(EncodeCapsuleError::Payload {
-        source: WriteAllError::WriteZero { source },
+    let Err(EncodeTlvError::Payload {
+        source:
+            EncodePayloadError::Value {
+                source: WriteAllError::WriteZero { source },
+            },
     }) = sink.sync_encode_unpin(capsule(3, mixed))
     else {
         panic!("expected the final write to run out of room");
@@ -117,18 +123,19 @@ fn the_last_write_stops_at_the_boundary_after_a_loan() {
 fn a_short_payload_reports_the_full_missing_length() {
     let mut sink = Vec::new();
     let length = (1_u64 << 32) + 3;
-    let Err(EncodeCapsuleError::ShortPayload { source }) =
-        sink.sync_encode_unpin(capsule(length, VarInt::from_u32(42)))
+    let Err(EncodeTlvError::Payload {
+        source: EncodePayloadError::ShortPayload { source },
+    }) = sink.sync_encode_unpin(capsule(length, VarInt::from_u32(42)))
     else {
         panic!("expected a short capsule payload");
     };
     assert_eq!(source.length().get(), length);
-    assert_eq!(source.missing().get(), length - 1);
+    assert_eq!(source.missing().get().get(), length - 1);
     assert_eq!(sink, [0, 0xc0, 0, 0, 1, 0, 0, 0, 3, 42]);
 }
 
 #[derive(Default)]
-struct Positions(Vec<usize>);
+struct Positions(Vec<usize>, core::marker::PhantomPinned);
 
 impl Combine for Positions {
     fn combine(mut self, next: Self) -> Self {
@@ -163,17 +170,13 @@ impl Write<u8> for Tagged {
         sink.0.push((input.get_u8(), *options));
         Poll::Ready(Ok(Some(WriteSegment {
             count: NonZeroUsize::MIN,
-            report: Positions(vec![position]),
+            report: Positions(vec![position], core::marker::PhantomPinned),
         })))
     }
 }
 
 #[test]
 fn encoding_keeps_field_widths_options_and_separate_payload_reports() {
-    fn send<F: Future + Send>(future: F) -> F::Output {
-        nitori_call::__private::run_sync(future)
-    }
-
     let value = Capsule {
         header: CapsuleHeader {
             capsule_type: Value {
@@ -191,7 +194,7 @@ fn encoding_keeps_field_widths_options_and_separate_payload_reports() {
         },
     };
     let mut sink = Tagged::default();
-    let output = send(sink.encode_unpin(value)).unwrap();
+    let output = run_ready(sink.encode_unpin(value)).unwrap();
     assert_eq!(
         sink.0,
         [
