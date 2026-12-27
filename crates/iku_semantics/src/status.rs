@@ -1,5 +1,6 @@
 //! Status codes (RFC 9110 §15).
 
+use bytes::{Buf, Bytes};
 use core::fmt;
 use snafu::{ResultExt, Snafu};
 
@@ -63,6 +64,31 @@ impl StatusCode {
             // The code is at most 599.
             _ => StatusClass::ServerError,
         }
+    }
+
+    /// A cursor over the three ASCII digits of this code.
+    pub fn encoded(self) -> impl Buf {
+        self.to_bytes()
+    }
+
+    /// The number of bytes in [`Self::encoded`].
+    pub const fn encoded_len(self) -> usize {
+        3
+    }
+
+    /// The three ASCII digits, sharing static storage for every valid code.
+    pub fn to_bytes(self) -> Bytes {
+        static DIGITS: [[u8; 3]; 500] = {
+            let mut digits = [[0; 3]; 500];
+            let mut code = 100;
+            while code <= 599 {
+                digits[(code - 100) as usize] = StatusCode(code).to_ascii_digits();
+                code += 1;
+            }
+            digits
+        };
+        // Construction restricts the code to 100..=599.
+        Bytes::from_static(&DIGITS[usize::from(self.0 - 100)])
     }
 
     /// The code as three ASCII digits.

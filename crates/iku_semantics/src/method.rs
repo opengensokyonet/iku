@@ -98,6 +98,22 @@ impl<D: AsBuf> Method<D> {
         Ok(Self(MethodStorage::Data(token)))
     }
 
+    /// A cursor over the method in its original spelling.
+    pub fn encoded(&self) -> impl Buf + '_ {
+        self.as_buf()
+    }
+
+    /// The number of bytes in [`Self::encoded`].
+    pub fn encoded_len(&self) -> usize {
+        self.encoded().remaining()
+    }
+
+    /// The original spelling as owned bytes, sharing [`Bytes`] storage.
+    pub fn to_bytes(&self) -> Bytes {
+        let mut input = self.encoded();
+        input.copy_to_bytes(input.remaining())
+    }
+
     /// Borrows the method when the cursor can yield a slice.
     /// For segmented storage, use [`AsBuf::as_buf`].
     pub fn as_bytes<'a>(&'a self) -> &'a [u8]

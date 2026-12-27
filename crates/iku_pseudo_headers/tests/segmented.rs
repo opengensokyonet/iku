@@ -1,13 +1,16 @@
-//! Keep both slices of a chained input through the in-memory decoder.
+//! Keep both slices of a chained input through synchronous parsing.
 
-use bytes::{Buf, buf::Chain};
-use core::ptr;
+use bytes::{Buf, Bytes, buf::Chain};
+use core::{marker::PhantomPinned, ptr};
 use iku_pseudo_headers::{
-    Part, PseudoHeaderCollector, PseudoHeaderKind, PseudoHeadersPart, Uniform,
+    ParsePseudoHeaderValue, Part, Path, PseudoHeaderCollector, PseudoHeaderKind, PseudoHeadersPart,
+    Uniform,
 };
 use iku_semantics::{
     field::{FieldIndexing, FieldLine, WithIndexing},
     head::{HeadTypes, IndexedHttpRequestControl, RequestHead},
+    method::Method,
+    protocol::Protocol,
     status::StatusCode,
 };
 use nitori_bytes::AsBuf;
@@ -15,12 +18,110 @@ use nitori_hetero::sum::Sum3;
 
 type Input<'a> = Chain<&'a [u8], &'a [u8]>;
 
-#[derive(Default)]
-struct Segments<'a>(&'a [u8], &'a [u8]);
+fn check_cursor<B: Buf>(encoded: impl Fn() -> B, len: usize, bytes: Bytes, expected: &[u8]) {
+    assert_eq!(bytes, expected);
+    assert_eq!(len, bytes.len());
+    // Every possible initial skip, including part of a chunk, several chunks
+    // and the whole value. Then consume the suffix one byte at a time.
+    for skip in 0..=len {
+        let mut cursor = encoded();
+        assert_eq!(cursor.remaining(), len);
+        cursor.advance(skip);
+        for offset in skip..=len {
+            let suffix = &bytes[offset..];
+            assert_eq!(cursor.remaining(), suffix.len());
+            cursor.advance(0);
+            assert_eq!(cursor.remaining(), suffix.len());
+            let chunk = cursor.chunk();
+            assert_eq!(chunk.is_empty(), suffix.is_empty());
+            assert!(suffix.starts_with(chunk));
+            if let Some(&byte) = suffix.first() {
+                assert_eq!(cursor.get_u8(), byte);
+            }
+        }
+    }
+}
+
+#[test]
+fn encoded_values_support_partial_and_cross_chunk_advances() {
+    let chunks = |bytes: &'static [u8]| bytes[..2].chain(&bytes[2..4]).chain(&bytes[4..]);
+    let method = Method::parse_value(chunks(b"Patch")).unwrap();
+    check_cursor(
+        || method.encoded(),
+        method.encoded_len(),
+        method.to_bytes(),
+        b"Patch",
+    );
+    let fixed = Method::<&[u8]>::connect();
+    check_cursor(
+        || fixed.encoded(),
+        fixed.encoded_len(),
+        fixed.to_bytes(),
+        b"CONNECT",
+    );
+    let protocol = Protocol::parse_value(chunks(b"Web/Draft")).unwrap();
+    check_cursor(
+        || protocol.encoded(),
+        protocol.encoded_len(),
+        protocol.to_bytes(),
+        b"Web/Draft",
+    );
+    let status = StatusCode::parse_value(b"2".as_slice().chain(b"04".as_slice())).unwrap();
+    check_cursor(
+        || status.encoded(),
+        status.encoded_len(),
+        status.to_bytes(),
+        b"204",
+    );
+    let path = Path::parse_value(chunks(b"/a%2Fb?Q")).unwrap();
+    check_cursor(
+        || path.encoded(),
+        path.encoded_len(),
+        path.to_bytes(),
+        b"/a%2Fb?Q",
+    );
+    for input in [b"*".as_slice(), b""] {
+        let path = Path::parse_value(input).unwrap();
+        check_cursor(
+            || path.encoded(),
+            path.encoded_len(),
+            path.to_bytes(),
+            input,
+        );
+    }
+}
+
+#[test]
+fn path_cursor_shares_the_requested_range_and_advances_once() {
+    let input = Bytes::from(b"/abc?q".to_vec());
+    let path = Path::new(input.clone()).unwrap();
+    let mut cursor = path.encoded();
+    cursor.advance(1);
+    let part = cursor.copy_to_bytes(3);
+    assert_eq!(part, b"abc".as_slice());
+    assert_eq!(part.as_ptr(), input[1..].as_ptr());
+    assert_eq!(cursor.remaining(), 2);
+    assert_eq!(cursor.copy_to_bytes(2).as_ptr(), input[4..].as_ptr());
+    assert!(cursor.chunk().is_empty());
+
+    let star = Path::<Bytes>::Asterisk;
+    let mut cursor = star.encoded();
+    let start = cursor.chunk().as_ptr();
+    assert!(cursor.copy_to_bytes(0).is_empty());
+    assert_eq!(cursor.remaining(), 1);
+    let part = cursor.copy_to_bytes(1);
+    assert_eq!(part, b"*".as_slice());
+    assert_eq!(part.as_ptr(), start);
+    assert!(cursor.chunk().is_empty());
+    assert!(cursor.copy_to_bytes(0).is_empty());
+}
+
+// No Default or Unpin bound should be needed for storage.
+struct Segments<'a>(&'a [u8], &'a [u8], PhantomPinned);
 
 impl<'a> From<Input<'a>> for Segments<'a> {
     fn from(input: Input<'a>) -> Self {
-        Self(input.first_ref(), input.last_ref())
+        Self(input.first_ref(), input.last_ref(), PhantomPinned)
     }
 }
 

@@ -5,7 +5,7 @@ use crate::chars::{
     InvalidPercentEncodingError, display_octets, hash_octets, is_sub_delim, is_unreserved,
     octets_eq, percent_digits,
 };
-use bytes::{Buf as _, Bytes, buf::IntoIter};
+use bytes::{Buf, Bytes, buf::IntoIter};
 use core::{fmt, hash::Hash};
 use nitori_bytes::AsBuf;
 use snafu::{ResultExt, Snafu};
@@ -98,6 +98,22 @@ impl<D: AsBuf> PathAndQuery<D> {
     /// is `/`.
     pub fn is_empty(&self) -> bool {
         !self.as_buf().has_remaining()
+    }
+
+    /// A cursor over the path and query in its original spelling.
+    pub fn encoded(&self) -> impl Buf + '_ {
+        self.as_buf()
+    }
+
+    /// The number of bytes in [`Self::encoded`].
+    pub fn encoded_len(&self) -> usize {
+        self.encoded().remaining()
+    }
+
+    /// The original spelling as owned bytes, sharing [`Bytes`] storage.
+    pub fn to_bytes(&self) -> Bytes {
+        let mut input = self.encoded();
+        input.copy_to_bytes(input.remaining())
     }
 
     /// Borrows the path and query as written if the cursor can yield a slice.

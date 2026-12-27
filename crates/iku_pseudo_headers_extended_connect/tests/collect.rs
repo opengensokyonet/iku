@@ -1,4 +1,5 @@
 use bytes::Bytes;
+use core::error::Error;
 use iku_pseudo_headers::{
     Part as HttpPart, PseudoHeaderCollector, PseudoHeaderKind, PseudoHeadersPart,
     ReadPseudoHeaderError,
@@ -7,6 +8,7 @@ use iku_pseudo_headers_extended_connect::{Part, ProtocolField};
 use iku_semantics::{
     field::{FieldIndexing, WithIndexing},
     protocol::{Protocol, ProtocolError},
+    token::TokenError,
 };
 use nitori_hetero::{list::Concat, sum};
 
@@ -19,7 +21,8 @@ fn protocol_is_only_known_with_extended_connect_selected() {
     let mut http = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request).unwrap();
     let mut extended =
         PseudoHeaderCollector::<CombinedFields>::new(PseudoHeaderKind::Request).unwrap();
-    let protocol = Bytes::from_static(b"WebSocket");
+    let protocol = Bytes::from(b"WebSocket".to_vec());
+    let start = protocol.as_ptr();
     let error = http
         .read_field(1, b":protocol", protocol.clone(), FieldIndexing::Never)
         .unwrap_err();
@@ -33,34 +36,66 @@ fn protocol_is_only_known_with_extended_connect_selected() {
         .unwrap();
     let field: WithIndexing<Protocol> = extended.take::<ProtocolField, _>().unwrap();
     assert_eq!(field.value.as_bytes(), b"WebSocket");
+    assert_eq!(field.value.to_bytes().as_ptr(), start);
     assert_eq!(field.indexing, FieldIndexing::Never);
 }
 
 #[test]
-fn protocol_errors_keep_the_domain_source() {
-    let mut collector =
-        PseudoHeaderCollector::<CombinedFields>::new(PseudoHeaderKind::Request).unwrap();
-    let error = collector
-        .read_field(
-            3,
-            b":protocol",
-            Bytes::from_static(b"web socket"),
-            FieldIndexing::Allow,
-        )
-        .unwrap_err();
-    let ReadPseudoHeaderError::InvalidValue {
-        line: 3,
-        name: b":protocol",
-        source,
-    } = error
-    else {
-        panic!("expected an invalid protocol value");
-    };
-    assert!(matches!(
-        sum::get::<ProtocolError, _, _>(source.as_sum()),
-        Some(ProtocolError::Name { .. })
-    ));
-    assert!(collector.get::<ProtocolField, _>().is_none());
+fn protocol_rejections_distinguish_name_from_version_and_allow_retry() {
+    for input in [b"web socket".as_slice(), b"web/ "] {
+        let mut collector =
+            PseudoHeaderCollector::<CombinedFields>::new(PseudoHeaderKind::Request).unwrap();
+        let error = collector
+            .read_field(
+                3,
+                b":protocol",
+                Bytes::from_static(input),
+                FieldIndexing::Allow,
+            )
+            .unwrap_err();
+        let ReadPseudoHeaderError::InvalidValue {
+            line: 3,
+            name: b":protocol",
+            ref source,
+        } = error
+        else {
+            panic!("expected an invalid protocol value");
+        };
+        let protocol = sum::get::<ProtocolError, _, _>(source.as_sum()).unwrap();
+        assert_eq!(error.source().unwrap().to_string(), source.to_string());
+        assert_eq!(source.to_string(), protocol.to_string());
+        let (token, offset) = match (input, protocol) {
+            (b"web socket", ProtocolError::Name { source }) => (source, 3),
+            (b"web/ ", ProtocolError::Version { source }) => (source, 0),
+            _ => panic!("unexpected protocol error for {input:?}: {protocol:?}"),
+        };
+        assert_eq!(
+            source.source().unwrap().downcast_ref::<TokenError>(),
+            Some(token)
+        );
+        let TokenError::InvalidCharacter { source: character } = token else {
+            panic!("expected an invalid token character");
+        };
+        assert_eq!(character.index(), offset);
+        assert_eq!(character.byte(), b' ');
+        assert!(collector.get::<ProtocolField, _>().is_none());
+        collector
+            .read_field(
+                4,
+                b":protocol",
+                Bytes::from_static(b"web/1"),
+                FieldIndexing::Never,
+            )
+            .unwrap();
+        assert_eq!(
+            collector
+                .get::<ProtocolField, _>()
+                .unwrap()
+                .value
+                .as_bytes(),
+            b"web/1"
+        );
+    }
 }
 
 #[test]

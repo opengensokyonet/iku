@@ -133,7 +133,6 @@ fn control_preserves_the_selected_authority_and_each_independent_policy() {
 
 struct Mixed<'a>(PhantomData<&'a [u8]>);
 
-#[derive(Default)]
 struct BorrowedMethod<'a>(&'a [u8]);
 
 impl<'a> From<&'a [u8]> for BorrowedMethod<'a> {

@@ -24,23 +24,25 @@
 //! checked for uppercase letters and for the connection-specific names.
 #![no_main]
 
-use bytes::Bytes;
+use bytes::{Buf, Bytes};
 use iku_fuzz::uri;
 use iku_pseudo_headers::{
-    IntoRequestControlError, MethodField, MissingStatusError, Part as Http, PseudoHeaderCollector,
-    PseudoHeaderKind, PseudoHeadersPart, ReadPseudoHeaderError, RequestPseudoHeaders,
-    RequestPseudoHeadersError,
+    IntoRequestControlError, MethodField, MissingStatusError, ParsePseudoHeaderValue, Part as Http,
+    Path, PseudoHeaderCollector, PseudoHeaderKind, PseudoHeadersPart, ReadPseudoHeaderError,
+    RequestPseudoHeaders, RequestPseudoHeadersError,
 };
 use iku_pseudo_headers_extended_connect::{ExtendedConnect, Part, RequestError};
 use iku_semantics::{
     connection,
     field::{FieldIndexing, FieldName, LowercaseFieldNameError, WithIndexing},
     head::RequestControlError,
+    method::Method,
+    protocol::Protocol,
+    status::StatusCode,
     target::TargetUriError,
 };
-use iku_uri::Authority;
+use iku_uri::{Authority, Scheme};
 use libfuzzer_sys::fuzz_target;
-use nitori_codec::prelude::*;
 use nitori_hetero::{list::Concat, sum::Sum2};
 
 type HttpFields = <Http as PseudoHeadersPart>::Fields;
@@ -160,20 +162,87 @@ impl<'a> Seen<'a> {
     }
 }
 
+fn check_cursor(name: &[u8], mut cursor: impl Buf, len: usize, owned: &Bytes) {
+    assert_eq!(len, owned.len());
+    let mut rest = owned.as_ref();
+    while !rest.is_empty() {
+        assert_eq!(cursor.remaining(), rest.len());
+        let chunk = cursor.chunk();
+        assert!(!chunk.is_empty());
+        rest = rest
+            .strip_prefix(chunk)
+            .expect("cursor matches the owned encoding");
+        if matches!(name, b":scheme" | b":authority") {
+            cursor.advance(chunk.len());
+        } else {
+            // Unmodified chunks come from Bytes or static storage, even
+            // for the asterisk and the three digits of a status code.
+            let start = chunk.as_ptr();
+            let part = cursor.copy_to_bytes(chunk.len());
+            assert_eq!(part.as_ptr(), start);
+        }
+    }
+    assert_eq!(cursor.remaining(), 0);
+    assert!(cursor.chunk().is_empty());
+}
+
+// Check every accepted value, even when the rest of the section is invalid.
+fn check_value(name: &[u8], input: Bytes) {
+    let mid = input.len() / 2;
+    let parts = input.slice(..mid).chain(input.slice(mid..));
+    macro_rules! compare {
+        ($ty:ident) => {{
+            let value = $ty::parse_value(input.clone()).unwrap();
+            let segmented = $ty::parse_value(parts).unwrap();
+            let owned = value.to_bytes();
+            assert_eq!(segmented.to_bytes(), owned);
+            check_cursor(name, value.encoded(), value.encoded_len(), &owned);
+            check_cursor(name, segmented.encoded(), segmented.encoded_len(), &owned);
+            owned
+        }};
+    }
+    let owned = match name {
+        b":method" => compare!(Method),
+        b":scheme" => compare!(Scheme),
+        b":authority" => compare!(Authority),
+        b":path" => compare!(Path),
+        b":status" => compare!(StatusCode),
+        b":protocol" => compare!(Protocol),
+        _ => unreachable!("only defined pseudo-headers can be collected"),
+    };
+    match name {
+        b":scheme" => assert_eq!(owned, input.to_ascii_lowercase()),
+        b":authority" => assert_eq!(owned, written_authority(&input)),
+        _ => assert_eq!(owned, input),
+    }
+    // Status digits and the asterisk use static storage. An empty port
+    // leaves just the host prefix, which can still be shared.
+    if name == b":status" || (name == b":path" && input.as_ref() == b"*") {
+        return;
+    }
+    if !owned.is_empty()
+        && (owned == input
+            || (name == b":authority" && input.strip_suffix(b":") == Some(owned.as_ref())))
+    {
+        assert_eq!(owned.as_ptr(), input.as_ptr());
+    }
+}
+
 /// Feeds the pseudo-header lines to the collector and checks each outcome.
 /// `None` once a line has failed.
 fn collect<'a, F>(
     lines: &'a [Line],
     kind: PseudoHeaderKind,
     extended: bool,
-    mut read: impl FnMut(usize, &Line) -> Result<(), ReadPseudoHeaderError<F>>,
+    mut read: impl FnMut(usize, &Line, Bytes) -> Result<(), ReadPseudoHeaderError<F>>,
 ) -> Option<Seen<'a>> {
     let mut seen = Seen::default();
     for (index, line) in lines.iter().enumerate() {
         if !line.name.starts_with(b":") {
             continue;
         }
-        let result = read(index, line);
+        let value = Bytes::copy_from_slice(&line.value);
+        let result = read(index, line, value.clone());
         let of_kind = match &line.name[..] {
             b":method" | b":scheme" | b":authority" | b":path" => Some(PseudoHeaderKind::Request),
             b":protocol" if extended => Some(PseudoHeaderKind::Request),
@@ -196,6 +265,7 @@ fn collect<'a, F>(
             "value"
         } else {
             assert!(result.is_ok(), "rejected {line:?}");
+            check_value(&line.name, value);
             seen.0.push(line);
             continue;
         };
@@ -314,20 +384,18 @@ fn write_request(
             assert_eq!(scheme.indexing, read(b":scheme").indexing);
             assert_eq!(path.value.as_bytes(), read(b":path").value);
             assert_eq!(path.indexing, read(b":path").indexing);
-            line(":method", method.value.as_bytes().to_vec(), method.indexing);
-            let mut value = Vec::new();
-            value.sync_encode_unpin(&scheme.value).unwrap();
+            line(":method", method.value.to_bytes().to_vec(), method.indexing);
+            let value = scheme.value.to_bytes().to_vec();
             line(":scheme", value, scheme.indexing);
             assert_eq!(authority.is_some(), authority_source.is_some());
             if let Some(authority) = authority {
                 let source = authority_source.unwrap();
                 assert_eq!(authority.indexing, source.indexing);
-                let mut value = Vec::new();
-                value.sync_encode_unpin(&authority.value).unwrap();
+                let value = authority.value.to_bytes().to_vec();
                 assert_eq!(value, written_authority(&source.value));
                 line(":authority", value, authority.indexing);
             }
-            line(":path", path.value.as_bytes().to_vec(), path.indexing);
+            line(":path", path.value.to_bytes().to_vec(), path.indexing);
         }
         RequestPseudoHeaders::Connect {
             method_indexing,
@@ -335,8 +403,7 @@ fn write_request(
         } => {
             assert_eq!(*method_indexing, read(b":method").indexing);
             line(":method", b"CONNECT".to_vec(), *method_indexing);
-            let mut value = Vec::new();
-            value.sync_encode_unpin(&authority.value).unwrap();
+            let value = authority.value.to_bytes().to_vec();
             assert_eq!(value, written_authority(&read(b":authority").value));
             assert_eq!(authority.indexing, read(b":authority").indexing);
             line(":authority", value, authority.indexing);
@@ -353,7 +420,7 @@ fn write_request(
             assert_eq!(read(b":path").value, b"*");
             assert_eq!(*path_indexing, read(b":path").indexing);
             line(":method", b"OPTIONS".to_vec(), *method_indexing);
-            line(":scheme", scheme.value.as_bytes().to_vec(), scheme.indexing);
+            line(":scheme", scheme.value.to_bytes().to_vec(), scheme.indexing);
             assert_eq!(authority.is_some(), authority_source.is_some());
             if let Some(authority) = authority {
                 let source = authority_source.unwrap();
@@ -382,19 +449,18 @@ fn write_extended(headers: &ExtendedConnect, seen: &Seen<'_>, host: Option<&Line
         value,
         indexing,
     };
-    let mut scheme = Vec::new();
-    scheme.sync_encode_unpin(&headers.scheme.value).unwrap();
+    let scheme = headers.scheme.value.to_bytes().to_vec();
     let mut out = vec![
         line(":method", b"CONNECT".to_vec(), headers.method_indexing),
         line(
             ":protocol",
-            headers.protocol.value.as_bytes().to_vec(),
+            headers.protocol.value.to_bytes().to_vec(),
             headers.protocol.indexing,
         ),
         line(":scheme", scheme, headers.scheme.indexing),
         line(
             ":path",
-            headers.path.value.as_bytes().to_vec(),
+            headers.path.value.to_bytes().to_vec(),
             headers.path.indexing,
         ),
     ];
@@ -440,10 +506,12 @@ fn host_authority(host: Option<&Line>) -> Option<WithIndexing<Authority>> {
 fn check_request(lines: &[Line], host: Option<&Line>) {
     let mut collector =
         PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request).unwrap();
-    let Some(seen) = collect(lines, PseudoHeaderKind::Request, false, |index, line| {
-        let value = Bytes::copy_from_slice(&line.value);
-        collector.read_field(index, &line.name, value, line.indexing)
-    }) else {
+    let Some(seen) = collect(
+        lines,
+        PseudoHeaderKind::Request,
+        false,
+        |index, line, value| collector.read_field(index, &line.name, value, line.indexing),
+    ) else {
         return;
     };
     let broken = broken(&seen);
@@ -490,10 +558,12 @@ fn check_headers(headers: RequestPseudoHeaders, seen: &Seen<'_>, host: Option<&L
 fn check_extended(lines: &[Line], host: Option<&Line>) {
     let new = || PseudoHeaderCollector::<ExtendedFields>::new(PseudoHeaderKind::Request).unwrap();
     let mut collector = new();
-    let Some(seen) = collect(lines, PseudoHeaderKind::Request, true, |index, line| {
-        let value = Bytes::copy_from_slice(&line.value);
-        collector.read_field(index, &line.name, value, line.indexing)
-    }) else {
+    let Some(seen) = collect(
+        lines,
+        PseudoHeaderKind::Request,
+        true,
+        |index, line, value| collector.read_field(index, &line.name, value, line.indexing),
+    ) else {
         return;
     };
     let broken = broken(&seen);
@@ -549,17 +619,19 @@ fn check_extended(lines: &[Line], host: Option<&Line>) {
 fn check_response(lines: &[Line]) {
     let mut collector =
         PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Response).unwrap();
-    let Some(seen) = collect(lines, PseudoHeaderKind::Response, false, |index, line| {
-        let value = Bytes::copy_from_slice(&line.value);
-        collector.read_field(index, &line.name, value, line.indexing)
-    }) else {
+    let Some(seen) = collect(
+        lines,
+        PseudoHeaderKind::Response,
+        false,
+        |index, line, value| collector.read_field(index, &line.name, value, line.indexing),
+    ) else {
         return;
     };
     assert!(collector.get::<MethodField, _>().is_none());
     match Http::response(collector) {
         Ok(status) => {
             let line = seen.get(b":status").expect("a status");
-            assert_eq!(status.value.to_ascii_digits()[..], line.value);
+            assert_eq!(status.value.to_bytes()[..], line.value);
             assert_eq!(status.indexing, line.indexing);
         }
         Err(MissingStatusError) => assert!(seen.get(b":status").is_none()),

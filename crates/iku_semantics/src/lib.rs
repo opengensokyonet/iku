@@ -133,7 +133,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
-#![feature(impl_trait_in_assoc_type)]
 
 extern crate alloc;
 
@@ -176,7 +175,6 @@ macro_rules! request_component_traits {
 }
 
 mod chars;
-mod codec;
 
 pub mod connection;
 pub mod content_length;

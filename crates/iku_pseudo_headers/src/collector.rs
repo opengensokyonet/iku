@@ -1,17 +1,14 @@
 //! Flat pseudo-header slots and collection of complete field lines.
 
-use super::{PseudoHeader, PseudoHeaderKind};
+use super::{ParsePseudoHeaderValue, PseudoHeader, PseudoHeaderKind};
 use bytes::Bytes;
 use core::{
     error::Error,
     fmt::{self, Debug, Display},
     marker::PhantomData,
-    pin::Pin,
 };
 use iku_semantics::field::{FieldIndexing, WithIndexing};
 use nitori_bytes::AsBuf;
-use nitori_call::{Direct, DirectView, ReceiverSlot};
-use nitori_codec::{DecodeFrom, host::DecodeHostExt as _};
 use nitori_hetero::{
     list::{self, FullList, List, Lookup},
     sum::{self, FullSum, Sum, for_sum_shapes},
@@ -80,8 +77,8 @@ impl<F: PseudoHeader, D: AsBuf> Slot<F, D> {
         project: impl FnOnce(E) -> Errors,
     ) -> Result<(), ReadPseudoHeaderError<Errors>>
     where
-        D: From<V> + Unpin,
-        F::Value<D>: for<'a> DecodeFrom<ReceiverSlot<'a, Direct<D>>, Error = E>,
+        D: From<V>,
+        F::Value<D>: ParsePseudoHeaderValue<D, Error = E>,
         Errors: ValueErrorSum + Debug + 'static,
     {
         let line = field.line;
@@ -98,10 +95,7 @@ impl<F: PseudoHeader, D: AsBuf> Slot<F, D> {
         if !matches!(self.state, SlotState::Unseen) {
             return DuplicateSnafu { line, name }.fail();
         }
-        let mut input = D::from(field.value);
-        // A DirectView of the in-memory value always lends its receiver.
-        let mut host = DirectView(Pin::new(&mut input));
-        let value = host.sync_decode_unpin::<F::Value<D>>().map_err(|error| {
+        let value = F::Value::parse_value(D::from(field.value)).map_err(|error| {
             InvalidValueSnafu { line, name }.into_error(PseudoHeaderValueError(project(error)))
         })?;
         self.state = SlotState::Present(WithIndexing {
@@ -124,7 +118,7 @@ pub trait PseudoHeaderList<S>: List {
     fn empty() -> Self::Slots;
 }
 
-/// Decoding support for a pseudo-header list and one source value type.
+/// Parsing support for a pseudo-header list and one source value type.
 ///
 /// The slot storage types determine how the complete source value is
 /// converted for each field.
@@ -193,16 +187,9 @@ impl<F: PseudoHeaderList<S>, S> PseudoHeaderCollector<F, S> {
     /// Collects one complete pseudo-header field value and its indexing policy.
     ///
     /// The caller supplies the line number in the enclosing field section.
-    /// Each slot must support the same input type via `From<V>` and its
-    /// storage must be `Unpin`. Only the matching slot performs the conversion,
-    /// after checking the name, direction and repetition. The built-in
-    /// decoders also require `Default` on the storage to replace the value
-    /// taken from the receiver, even on a syntax error.
-    ///
-    /// # Panics
-    ///
-    /// Custom decoders must complete synchronously on the in-memory
-    /// receiver. Returning `Pending` panics in the synchronous codec host.
+    /// Each slot converts the same input type via `From<V>`. Only the
+    /// matching slot converts and parses the value, after checking the
+    /// direction and repetition. A parse error leaves that slot empty.
     ///
     /// # Errors
     ///
@@ -277,7 +264,7 @@ pub enum ReadPseudoHeaderError<E> {
         line: usize,
         /// The wire name.
         name: &'static [u8],
-        /// The field decoder's error, in its position in the typed sum.
+        /// The field parser's error, in its position in the typed sum.
         source: PseudoHeaderValueError<E>,
     },
 }
@@ -317,17 +304,17 @@ impl<E> ReadPseudoHeaderError<E> {
     }
 }
 
-/// The value decoder error at the active alternative of a typed sum.
+/// The value parser error at the active alternative of a typed sum.
 #[derive(Debug)]
 pub struct PseudoHeaderValueError<E>(E);
 
 impl<E> PseudoHeaderValueError<E> {
-    /// Borrows the typed sum of decoder errors.
+    /// Borrows the typed sum of parser errors.
     pub fn as_sum(&self) -> &E {
         &self.0
     }
 
-    /// Takes the typed sum of decoder errors.
+    /// Takes the typed sum of parser errors.
     pub fn into_sum(self) -> E {
         self.0
     }
@@ -475,8 +462,8 @@ macro_rules! pseudo_header_segment {
         where
             S: $(StorageFor<$F> +)+ Sized,
             $(
-                Data<$F, S>: From<V> + Unpin,
-                Value<$F, S>: for<'a> DecodeFrom<ReceiverSlot<'a, Direct<Data<$F, S>>>, Error = $E>,
+                Data<$F, S>: From<V>,
+                Value<$F, S>: ParsePseudoHeaderValue<Data<$F, S>, Error = $E>,
                 $E: Error + 'static,
             )+
             R: FullList + ReadPseudoHeaderList<S, V, Slots: FullList, ValueErrors: FullSum>,

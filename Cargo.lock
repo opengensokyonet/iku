@@ -59,10 +59,7 @@ dependencies = [
  "iku_semantics",
  "iku_uri",
  "nitori_bytes",
- "nitori_call",
- "nitori_codec",
  "nitori_hetero",
- "nitori_io",
  "snafu",
 ]
 
@@ -87,10 +84,7 @@ dependencies = [
  "bytes",
  "iku_uri",
  "nitori_bytes",
- "nitori_call",
- "nitori_codec",
  "nitori_hetero",
- "nitori_io",
  "nitori_iter",
  "snafu",
 ]
@@ -123,9 +117,6 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "nitori_bytes",
- "nitori_call",
- "nitori_codec",
- "nitori_io",
  "snafu",
 ]
 

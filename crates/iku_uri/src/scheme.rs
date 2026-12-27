@@ -1,7 +1,8 @@
 //! Schemes (RFC 3986 §3.1).
 
 use crate::chars::{display_octets, hash_octets, octets_eq};
-use bytes::{Bytes, buf::IntoIter};
+use crate::codec::Lowercase;
+use bytes::{Buf, Bytes, buf::IntoIter};
 use core::{fmt, hash::Hash};
 use nitori_bytes::AsBuf;
 use snafu::Snafu;
@@ -59,6 +60,27 @@ impl<D: AsBuf> Scheme<D> {
         }
         drop(input);
         Ok(Self(bytes))
+    }
+
+    /// A cursor over the lowercase scheme, borrowing lowercase chunks.
+    pub fn encoded(&self) -> impl Buf + '_ {
+        Lowercase::new(self.as_buf())
+    }
+
+    /// The number of bytes in [`Self::encoded`].
+    pub fn encoded_len(&self) -> usize {
+        self.as_buf().remaining()
+    }
+
+    /// The lowercase scheme, sharing [`Bytes`] storage if already lowercase.
+    pub fn to_bytes(&self) -> Bytes {
+        let mut input = self.as_buf();
+        let chunk = input.chunk();
+        if chunk.len() == input.remaining() && !chunk.iter().any(u8::is_ascii_uppercase) {
+            return input.copy_to_bytes(input.remaining());
+        }
+        let mut encoded = Lowercase::new(input);
+        encoded.copy_to_bytes(encoded.remaining())
     }
 
     /// Borrows the original spelling if the cursor can yield a slice.

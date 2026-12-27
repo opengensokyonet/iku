@@ -4,6 +4,7 @@ use crate::chars::{
     InvalidPercentEncodingError, display_octets, hash_octets, is_sub_delim, is_unreserved,
     octets_eq, percent_digits,
 };
+use crate::codec::{Lowercase, PortSuffix};
 use crate::scheme::Scheme;
 use bytes::{Buf, Bytes, buf::IntoIter};
 use core::fmt;
@@ -180,7 +181,7 @@ impl<D: AsBuf> Authority<D> {
         &input[..self.host_len]
     }
 
-    pub(crate) fn host_buf(&self) -> impl Buf + '_ {
+    fn host_buf(&self) -> impl Buf + '_ {
         self.as_buf().take(self.host_len)
     }
 
@@ -223,19 +224,33 @@ impl<D: AsBuf> Authority<D> {
         self.port
     }
 
-    /// The authority written out: the host in lowercase, then `:` and the
-    /// port in decimal if it has one.
+    /// A cursor over the lowercase host and, if present, the decimal port
+    /// with no leading zeros.
+    pub fn encoded(&self) -> impl Buf + '_ {
+        Lowercase::new(self.host_buf()).chain(PortSuffix::new(self.port))
+    }
+
+    /// The number of bytes in [`Self::encoded`].
+    pub fn encoded_len(&self) -> usize {
+        self.host_len + PortSuffix::new(self.port).remaining()
+    }
+
+    /// The encoded authority. A lowercase host with no port or a port
+    /// already in canonical form shares the original [`Bytes`] storage.
     pub fn to_bytes(&self) -> Bytes {
-        let mut host = self.host_buf();
-        if self.port.is_none()
-            && host.chunk().len() == self.host_len
-            && !host.chunk().iter().any(u8::is_ascii_uppercase)
+        let mut input = self.as_buf();
+        let len = self.encoded_len();
+        let chunk = input.chunk();
+        // A parsed non-empty port differs in length only for leading zeros.
+        // With an empty port, the host prefix alone is the encoding.
+        if (self.port.is_none() || input.remaining() == len)
+            && chunk.len() >= len
+            && !chunk[..self.host_len].iter().any(u8::is_ascii_uppercase)
         {
-            return host.copy_to_bytes(self.host_len);
+            return input.copy_to_bytes(len);
         }
-        let mut storage = [0; 6];
-        let mut encoded = crate::codec::encoded_authority(self, &mut storage);
-        encoded.copy_to_bytes(encoded.remaining())
+        let mut encoded = self.encoded();
+        encoded.copy_to_bytes(len)
     }
 }
 

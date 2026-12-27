@@ -5,15 +5,8 @@ use core::{
     fmt,
     hash::{Hash, Hasher},
 };
-use core::{future::poll_fn, mem, task::Poll};
 use iku_uri::{PathAndQuery, PathAndQueryError};
 use nitori_bytes::AsBuf;
-use nitori_call::{Direct, ReceiverAccess};
-use nitori_codec::{DecodeOn, EncodeOn};
-use nitori_io::{
-    Combine, KnownLen, Write,
-    calls::{WriteAllError, WriteAllExt as _},
-};
 
 /// A `:path` value. The request form determines whether `*` is allowed.
 #[derive(Clone)]
@@ -73,66 +66,64 @@ impl<D: AsBuf> Path<D> {
             PathAndQuery::new(value).map(Self::PathAndQuery)
         }
     }
-}
 
-impl<'x, S, D> DecodeOn<&'x mut S> for Path<D>
-where
-    S: ReceiverAccess<Family = Direct<D>>,
-    D: AsBuf + Unpin + Default,
-{
-    type Error = PathAndQueryError;
-
-    type DecodingOn = impl Future<Output = Result<Self, Self::Error>>;
-    fn decode_on(source: &'x mut S) -> Self::DecodingOn {
-        async move {
-            let data = poll_fn(|cx| {
-                source.poll_access(cx, |view, _| {
-                    Poll::Ready(mem::take(view.into_pin().get_pin_mut().get_mut()))
-                })
-            })
-            .await;
-            Self::new(data)
-        }
-    }
-}
-
-impl<D: AsBuf> KnownLen for Path<D> {
-    type Length = usize;
-    fn known_len(&self) -> usize {
+    /// A cursor over the asterisk or the original path and query.
+    pub fn encoded(&self) -> impl Buf + '_ {
         match self {
-            Self::Asterisk => 1,
-            Self::PathAndQuery(path) => path.known_len(),
+            Self::Asterisk => PathCursor::Asterisk(b"*"),
+            Self::PathAndQuery(path) => PathCursor::PathAndQuery(path.encoded()),
+        }
+    }
+
+    /// The number of bytes in [`Self::encoded`].
+    pub fn encoded_len(&self) -> usize {
+        self.encoded().remaining()
+    }
+
+    /// The encoded value, sharing static or [`Bytes`] storage when available.
+    pub fn to_bytes(&self) -> Bytes {
+        match self {
+            Self::Asterisk => Bytes::from_static(b"*"),
+            Self::PathAndQuery(path) => path.to_bytes(),
         }
     }
 }
 
-impl<'x, S, D> EncodeOn<&'x mut S> for &Path<D>
-where
-    S: ReceiverAccess<Family: Write<(), Report: Combine>>,
-    D: AsBuf,
-{
-    type Output = <S::Family as Write<()>>::Report;
-    type Error = WriteAllError<<S::Family as Write<()>>::Error>;
-    type EncodingOn = impl Future<Output = Result<Self::Output, Self::Error>>;
-    fn encode_on(self, sink: &'x mut S) -> Self::EncodingOn {
-        async move {
-            match self {
-                Path::Asterisk => sink.write_all(b"*".as_slice(), ()).await,
-                Path::PathAndQuery(path) => path.encode_on(sink).await,
+enum PathCursor<B> {
+    Asterisk(&'static [u8]),
+    PathAndQuery(B),
+}
+
+impl<B: Buf> Buf for PathCursor<B> {
+    fn remaining(&self) -> usize {
+        match self {
+            Self::Asterisk(star) => star.len(),
+            Self::PathAndQuery(path) => path.remaining(),
+        }
+    }
+
+    fn chunk(&self) -> &[u8] {
+        match self {
+            Self::Asterisk(star) => star,
+            Self::PathAndQuery(path) => path.chunk(),
+        }
+    }
+
+    fn advance(&mut self, count: usize) {
+        match self {
+            Self::Asterisk(star) => star.advance(count),
+            Self::PathAndQuery(path) => path.advance(count),
+        }
+    }
+
+    fn copy_to_bytes(&mut self, len: usize) -> Bytes {
+        match self {
+            Self::Asterisk(star) => {
+                let (prefix, rest) = star.split_at(len);
+                *star = rest;
+                Bytes::from_static(prefix)
             }
+            Self::PathAndQuery(path) => path.copy_to_bytes(len),
         }
-    }
-}
-
-impl<'x, S, D> EncodeOn<&'x mut S> for Path<D>
-where
-    S: ReceiverAccess<Family: Write<(), Report: Combine>>,
-    D: AsBuf,
-{
-    type Output = <S::Family as Write<()>>::Report;
-    type Error = WriteAllError<<S::Family as Write<()>>::Error>;
-    type EncodingOn = impl Future<Output = Result<Self::Output, Self::Error>>;
-    fn encode_on(self, sink: &'x mut S) -> Self::EncodingOn {
-        async move { (&self).encode_on(sink).await }
     }
 }

@@ -40,6 +40,10 @@ fn the_selected_request_form_determines_the_borrowed_view() {
     assert_eq!(request.method(), &Method::CONNECT);
     let extended = get::<ExtendedConnect, _, _>(&request.control).unwrap();
     assert_eq!(extended.protocol, protocol);
+    assert_eq!(
+        extended.protocol.to_bytes().as_ptr(),
+        protocol.as_bytes().as_ptr()
+    );
     let Sum4::V3(view) = request.target() else {
         panic!()
     };

@@ -38,16 +38,15 @@
 //! its storage from the same input type `V` via `From<V>`. Only the matching
 //! slot performs the conversion, and the caller supplies one complete value.
 //!
-//! The built-in decoders take the value from a direct in-memory receiver and
-//! replace it with its default, even on a syntax error. This requires
-//! [`AsBuf`]` + Default + Unpin` on the selected
-//! storage. A raw [`bytes::buf::Chain`] works as input but lacks `Default`
-//! for use as this storage; `tests/segmented.rs` in this package shows how to
-//! keep both borrowed slices in the head without copying them. Constructing a
-//! checked value directly and encoding it do not require `Default`.
+//! The collector passes the selected storage by value to
+//! [`ParsePseudoHeaderValue::parse_value`]. Built-in parsers need only
+//! [`AsBuf`], so a [`bytes::buf::Chain`] can keep both segments borrowed.
+//! Declaring a [`PseudoHeader`] or inspecting its slot requires no parser.
 //!
 //! # Spelling and comparison
 //!
+//! Use `encoded()` for a synchronous [`bytes::Buf`] cursor, `encoded_len()`
+//! for its byte count and `to_bytes()` for an owned encoding.
 //! Raw access preserves the input spelling. When encoded, schemes and hosts
 //! are lowercase and ports use decimal digits without leading zeros; the
 //! spelling of the method, path, query and protocol is preserved. Comparisons
@@ -56,11 +55,24 @@
 //! [`Authority::eq_normalized`](iku_uri::Authority::eq_normalized) to account
 //! for default ports, IP addresses and percent-encoded unreserved characters.
 //!
+//! ```
+//! use bytes::{BufMut, Bytes};
+//! use iku_pseudo_headers::ParsePseudoHeaderValue;
+//! use iku_uri::Scheme;
+//!
+//! let scheme = Scheme::parse_value(Bytes::from_static(b"HtTpS"))?;
+//! let mut output = Vec::with_capacity(scheme.encoded_len());
+//! output.put(scheme.encoded());
+//! assert_eq!(output, b"https");
+//! assert_eq!(scheme.to_bytes(), output);
+//! assert_eq!(scheme.as_bytes(), b"HtTpS");
+//! # Ok::<(), iku_uri::SchemeError>(())
+//! ```
+//!
 //! The package does not use the standard library; it needs `alloc`.
 #![no_std]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
-#![feature(impl_trait_in_assoc_type)]
 
 use iku_semantics::{method::Method, status::StatusCode};
 use iku_uri::{Authority, Scheme};
@@ -71,6 +83,7 @@ mod collector;
 mod control;
 mod path;
 mod request;
+mod value;
 
 pub use collector::{
     DuplicatePseudoHeaderNameError, PseudoHeaderCollector, PseudoHeaderList,
@@ -79,6 +92,7 @@ pub use collector::{
 pub use control::IntoRequestControlError;
 pub use path::Path;
 pub use request::{MissingStatusError, RequestPseudoHeaders, RequestPseudoHeadersError};
+pub use value::ParsePseudoHeaderValue;
 
 /// The message direction in which a pseudo-header is allowed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
