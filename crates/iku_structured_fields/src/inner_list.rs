@@ -14,6 +14,15 @@ pub struct InnerList {
     parameters: Parameters,
 }
 
+/// The owned parts returned by [`InnerList::into_parts`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct InnerListParts {
+    /// The items in order.
+    pub items: Vec<Item>,
+    /// The parameters of the inner list.
+    pub parameters: Parameters,
+}
+
 impl InnerList {
     /// The inner list of `items` without parameters.
     pub fn new(items: Vec<Item>) -> Self {
@@ -35,9 +44,12 @@ impl InnerList {
         &self.parameters
     }
 
-    /// The items and the parameters.
-    pub fn into_parts(self) -> (Vec<Item>, Parameters) {
-        (self.items, self.parameters)
+    /// Moves the items and parameters into [`InnerListParts`].
+    pub fn into_parts(self) -> InnerListParts {
+        InnerListParts {
+            items: self.items,
+            parameters: self.parameters,
+        }
     }
 
     /// Parses an inner list (§4.2.1.2); the parser is at `(`.

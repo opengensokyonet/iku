@@ -3,7 +3,7 @@
 use crate::bare_item::BareItem;
 use crate::item::Item;
 use crate::key::Key;
-use crate::keyed_members::KeyedMembers;
+use crate::keyed_members::{KeyedMember, KeyedMembers};
 use crate::lines::{FieldLinesError, LineMembers, next_member};
 use crate::list::ListMember;
 use crate::parameters::Parameters;
@@ -16,7 +16,7 @@ use nitori_bytes::AsBuf;
 /// A dictionary: an ordered map from keys to items and inner lists (RFC 9651
 /// §3.2). A field whose value is a dictionary is a dictionary field.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Dictionary(Vec<(Key, ListMember)>);
+pub struct Dictionary(Vec<KeyedMember<ListMember>>);
 
 impl Dictionary {
     /// The empty dictionary.
@@ -38,30 +38,30 @@ impl Dictionary {
     pub fn get(&self, key: &str) -> Option<&ListMember> {
         self.0
             .iter()
-            .find(|(name, _)| name.as_str() == key)
-            .map(|(_, value)| value)
+            .find(|member| member.key.as_str() == key)
+            .map(|member| &member.value)
     }
 
     /// Sets `key` to `value`: in its place when `key` is there, returning the
     /// old value, and last otherwise.
     pub fn insert(&mut self, key: Key, value: ListMember) -> Option<ListMember> {
-        match self.0.iter_mut().find(|(name, _)| *name == key) {
-            Some((_, old)) => Some(core::mem::replace(old, value)),
+        match self.0.iter_mut().find(|member| member.key == key) {
+            Some(member) => Some(core::mem::replace(&mut member.value, value)),
             None => {
-                self.0.push((key, value));
+                self.0.push(KeyedMember { key, value });
                 None
             }
         }
     }
 
-    /// The members in order.
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&Key, &ListMember)> {
-        self.0.iter().map(|(key, value)| (key, value))
+    /// Borrows each [`KeyedMember`] in order of its first occurrence.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = &KeyedMember<ListMember>> {
+        self.0.iter()
     }
 
     /// The members of the dictionary field `name` in `fields`, parsed one at a
     /// time over its lines in order, as if they were combined (RFC 9651
-    /// §4.2). A key that appears more than once is given each time.
+    /// §4.2). Each occurrence of a key yields an owned [`KeyedMember`].
     ///
     /// Parsing stops at the first error. When any member fails to parse, the
     /// recipient ignores the whole field (§2.2), so a caller acts on the
@@ -72,7 +72,7 @@ impl Dictionary {
     pub fn entries<'a, L: Field>(
         fields: &'a FieldSection<L>,
         name: &'a FieldName,
-    ) -> impl Iterator<Item = Result<(Key, ListMember), FieldLinesError>> + 'a {
+    ) -> impl Iterator<Item = Result<KeyedMember<ListMember>, FieldLinesError>> + 'a {
         LineMembers::new(fields.get_all(name), parse_entry)
     }
 
@@ -106,8 +106,8 @@ impl Dictionary {
         let mut parser = Parser::new(value);
         let mut after_member = false;
         let mut members = KeyedMembers::new();
-        while let Some((key, value)) = next_member(&mut parser, &mut after_member, parse_entry)? {
-            members.push(key, value);
+        while let Some(member) = next_member(&mut parser, &mut after_member, parse_entry)? {
+            members.push(member);
         }
         Ok(Self(members.into_members()))
     }
@@ -119,7 +119,7 @@ impl Dictionary {
             return None;
         }
         let mut out = Vec::new();
-        for (index, (key, value)) in self.0.iter().enumerate() {
+        for (index, KeyedMember { key, value }) in self.0.iter().enumerate() {
             if index > 0 {
                 out.extend_from_slice(b", ");
             }
@@ -143,7 +143,9 @@ impl Dictionary {
 
 /// Parses a member of a dictionary (§4.2.2): a key, then `=` and an item or
 /// an inner list, or parameters of a true boolean.
-fn parse_entry(parser: &mut Parser<'_, impl AsBuf>) -> Result<(Key, ListMember), SyntaxError> {
+fn parse_entry(
+    parser: &mut Parser<'_, impl AsBuf>,
+) -> Result<KeyedMember<ListMember>, SyntaxError> {
     let key = Key::parse(parser)?;
     let value = if parser.peek() == Some(b'=') {
         parser.advance();
@@ -152,13 +154,13 @@ fn parse_entry(parser: &mut Parser<'_, impl AsBuf>) -> Result<(Key, ListMember),
         let parameters = Parameters::parse(parser)?;
         ListMember::Item(Item::with_parameters(BareItem::Boolean(true), parameters))
     };
-    Ok((key, value))
+    Ok(KeyedMember { key, value })
 }
 
-impl FromIterator<(Key, ListMember)> for Dictionary {
+impl FromIterator<KeyedMember<ListMember>> for Dictionary {
     /// Collects the members; a later value of a key replaces the earlier one
     /// in its place.
-    fn from_iter<I: IntoIterator<Item = (Key, ListMember)>>(iter: I) -> Self {
+    fn from_iter<I: IntoIterator<Item = KeyedMember<ListMember>>>(iter: I) -> Self {
         Self(iter.into_iter().collect::<KeyedMembers<_>>().into_members())
     }
 }

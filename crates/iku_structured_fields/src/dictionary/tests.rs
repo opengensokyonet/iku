@@ -48,7 +48,10 @@ fn int_member(value: i64) -> ListMember {
 }
 
 fn keys(dictionary: &Dictionary) -> Vec<&str> {
-    dictionary.iter().map(|(key, _)| key.as_str()).collect()
+    dictionary
+        .iter()
+        .map(|member| member.key.as_str())
+        .collect()
 }
 
 #[test]
@@ -191,14 +194,26 @@ fn insert_returns_the_old_value_and_keeps_the_place() {
 }
 
 #[test]
+fn empty_iterators_infer_the_member_type() {
+    assert_eq!(
+        core::iter::empty().collect::<Dictionary>(),
+        Dictionary::new()
+    );
+    assert_eq!(
+        core::iter::empty().collect::<Parameters>(),
+        Parameters::new()
+    );
+}
+
+#[test]
 fn from_iterator_merges_repeated_keys() {
-    let dictionary: Dictionary = [
-        (key("a"), int_member(1)),
-        (key("b"), int_member(2)),
-        (key("a"), int_member(3)),
-    ]
-    .into_iter()
-    .collect();
+    let member = |name, n| KeyedMember {
+        key: key(name),
+        value: int_member(n),
+    };
+    let dictionary: Dictionary = [member("a", 1), member("b", 2), member("a", 3)]
+        .into_iter()
+        .collect();
     assert_eq!(keys(&dictionary), ["a", "b"]);
     assert_eq!(dictionary.get("a"), Some(&int_member(3)));
 }
@@ -282,9 +297,27 @@ fn entries_give_every_occurrence_of_a_key() {
         .map(Result::unwrap)
         .collect();
     assert_eq!(entries.len(), 3);
-    assert_eq!(entries[0], (key("a"), int_member(1)));
-    assert_eq!(entries[1], (key("b"), int_member(2)));
-    assert_eq!(entries[2], (key("a"), int_member(3)));
+    assert_eq!(
+        entries[0],
+        KeyedMember {
+            key: key("a"),
+            value: int_member(1)
+        }
+    );
+    assert_eq!(
+        entries[1],
+        KeyedMember {
+            key: key("b"),
+            value: int_member(2)
+        }
+    );
+    assert_eq!(
+        entries[2],
+        KeyedMember {
+            key: key("a"),
+            value: int_member(3)
+        }
+    );
 }
 
 #[test]
@@ -292,8 +325,20 @@ fn entries_end_after_an_error() {
     let fields = section(&["a=1", "b=2 c=3", "d=4"]);
     let name = name();
     let mut entries = Dictionary::entries(&fields, &name);
-    assert_eq!(entries.next(), Some(Ok((key("a"), int_member(1)))));
-    assert_eq!(entries.next(), Some(Ok((key("b"), int_member(2)))));
+    assert_eq!(
+        entries.next(),
+        Some(Ok(KeyedMember {
+            key: key("a"),
+            value: int_member(1)
+        }))
+    );
+    assert_eq!(
+        entries.next(),
+        Some(Ok(KeyedMember {
+            key: key("b"),
+            value: int_member(2)
+        }))
+    );
     assert_eq!(
         entries.next(),
         Some(Err(FieldLinesError::Syntax {
@@ -359,7 +404,7 @@ fn many_members_with_repeated_keys_keep_the_rules() {
 
     let dictionary = Dictionary::from_fields(&fields, &name()).unwrap().unwrap();
     assert_eq!(dictionary.len(), 4001);
-    for (i, (key, value)) in dictionary.iter().enumerate() {
+    for (i, KeyedMember { key, value }) in dictionary.iter().enumerate() {
         if i == 4000 {
             assert_eq!(key.as_str(), "z");
             assert_eq!(*value, ListMember::Item(Item::new(BareItem::Boolean(true))));
@@ -379,7 +424,7 @@ fn many_members_with_repeated_keys_keep_the_rules() {
     // The same as inserting every occurrence in order.
     let mut inserted = Dictionary::new();
     for entry in Dictionary::entries(&fields, &name()) {
-        let (key, value) = entry.unwrap();
+        let KeyedMember { key, value } = entry.unwrap();
         inserted.insert(key, value);
     }
     assert_eq!(dictionary, inserted);

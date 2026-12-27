@@ -33,7 +33,10 @@ fn int(value: i64) -> BareItem {
 }
 
 fn pairs(parameters: &Parameters) -> Vec<(&str, &BareItem)> {
-    parameters.iter().map(|(k, v)| (k.as_str(), v)).collect()
+    parameters
+        .iter()
+        .map(|member| (member.key.as_str(), &member.value))
+        .collect()
 }
 
 #[test]
@@ -170,7 +173,11 @@ fn insert_returns_the_old_value_and_keeps_the_place() {
 
 #[test]
 fn from_iterator_merges_repeated_keys() {
-    let parameters: Parameters = [(key("a"), int(1)), (key("b"), int(2)), (key("a"), int(3))]
+    let parameter = |name, n| KeyedMember {
+        key: key(name),
+        value: int(n),
+    };
+    let parameters: Parameters = [parameter("a", 1), parameter("b", 2), parameter("a", 3)]
         .into_iter()
         .collect();
     assert_eq!(pairs(&parameters), [("a", &int(3)), ("b", &int(2))]);
@@ -227,7 +234,7 @@ fn many_parameters_with_repeated_keys_keep_the_rules() {
     let parameters = Parameters::parse(&mut parser).unwrap();
     assert!(parser.is_empty());
     assert_eq!(parameters.len(), 4000);
-    for (i, (key, value)) in parameters.iter().enumerate() {
+    for (i, KeyedMember { key, value }) in parameters.iter().enumerate() {
         assert_eq!(key.as_str(), alloc::format!("p{i}"));
         let expected = if i % 3 == 0 {
             BareItem::Boolean(true)

@@ -53,7 +53,7 @@ fn collect_protocols(
     let mut protocols = Vec::new();
     for (member, parsed) in members.enumerate() {
         match parsed.context(NotListSnafu)? {
-            ListMember::Item(item) => match item.into_parts().0 {
+            ListMember::Item(item) => match item.into_parts().bare_item {
                 BareItem::String(protocol) => protocols.push(protocol),
                 _ => return MemberNotStringSnafu { member }.fail(),
             },

@@ -178,7 +178,10 @@ fn constructors_and_accessors() {
     assert_eq!(serialized(&list), "(1 2);p=?0");
     assert_eq!(
         list.clone().into_parts(),
-        (alloc::vec![int_item(1), int_item(2)], parameters)
+        InnerListParts {
+            items: alloc::vec![int_item(1), int_item(2)],
+            parameters
+        }
     );
 
     let list = InnerList::new(alloc::vec![int_item(5)]);

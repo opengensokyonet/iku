@@ -17,6 +17,15 @@ pub struct Item {
     parameters: Parameters,
 }
 
+/// The owned parts returned by [`Item::into_parts`].
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ItemParts {
+    /// The bare item.
+    pub bare_item: BareItem,
+    /// The parameters of the item.
+    pub parameters: Parameters,
+}
+
 impl Item {
     /// The item `bare_item` without parameters.
     pub fn new(bare_item: BareItem) -> Self {
@@ -41,9 +50,12 @@ impl Item {
         &self.parameters
     }
 
-    /// The bare item and the parameters.
-    pub fn into_parts(self) -> (BareItem, Parameters) {
-        (self.bare_item, self.parameters)
+    /// Moves the bare item and parameters into [`ItemParts`].
+    pub fn into_parts(self) -> ItemParts {
+        ItemParts {
+            bare_item: self.bare_item,
+            parameters: self.parameters,
+        }
     }
 
     /// Parses `value` as an item field (RFC 9651 §4.2).

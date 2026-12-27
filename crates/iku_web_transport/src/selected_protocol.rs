@@ -47,7 +47,7 @@ impl<D: AsBuf> ParseField<D> for SelectedProtocolKey {
             Item::from_field_value(&value).map_err(|source| SelectedProtocolError::NotItem {
                 source: ItemFieldError::Syntax { source },
             })?;
-        match item.into_parts().0 {
+        match item.into_parts().bare_item {
             BareItem::String(protocol) => Ok(Some(SelectedProtocol(protocol))),
             _ => Err(SelectedProtocolError::NotString),
         }

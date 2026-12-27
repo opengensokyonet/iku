@@ -56,7 +56,7 @@ fn parameters_json(parameters: &Parameters) -> Value {
     Value::Array(
         parameters
             .iter()
-            .map(|(key, value)| json!([key.as_str(), bare_item_json(value)]))
+            .map(|entry| json!([entry.key.as_str(), bare_item_json(&entry.value)]))
             .collect(),
     )
 }
@@ -159,7 +159,7 @@ fn parse<L: Field>(
             let json = Value::Array(
                 parsed
                     .iter()
-                    .map(|(key, value)| json!([key.as_str(), member_json(value)]))
+                    .map(|entry| json!([entry.key.as_str(), member_json(&entry.value)]))
                     .collect(),
             );
             Ok((json, parsed.to_field_value().map(line)))

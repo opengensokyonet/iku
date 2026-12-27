@@ -135,7 +135,13 @@ fn accessors_and_constructors() {
     let item = Item::with_parameters(int(1), parameters.clone());
     assert_eq!(item.parameters(), &parameters);
     assert_eq!(text(&item.to_field_value()), "1;a=2");
-    assert_eq!(item.clone().into_parts(), (int(1), parameters));
+    assert_eq!(
+        item.clone().into_parts(),
+        ItemParts {
+            bare_item: int(1),
+            parameters
+        }
+    );
     assert_eq!(Item::from(int(7)), Item::new(int(7)));
 }
 
@@ -258,7 +264,11 @@ fn parser_respects_a_cursors_shared_byte_ranges() {
         panic!()
     };
     assert_eq!(token.as_str().as_ptr(), data.as_ptr());
-    let (key, BareItem::String(text)) = parsed.parameters().iter().next().unwrap() else {
+    let crate::KeyedMember {
+        key,
+        value: BareItem::String(text),
+    } = parsed.parameters().iter().next().unwrap()
+    else {
         panic!()
     };
     assert_eq!(key.as_str().as_ptr(), data[6..].as_ptr());

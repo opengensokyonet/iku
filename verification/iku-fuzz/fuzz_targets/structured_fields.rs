@@ -23,7 +23,7 @@ use iku_fuzz::{Segmented, segmented, sf};
 use iku_semantics::field::{FieldLine, FieldName, FieldSection, FieldValue};
 use iku_structured_fields::{
     BareItem, Date, Decimal, Dictionary, FieldLinesError, InnerList, Integer, Item, ItemFieldError,
-    Key, List, ListMember, Parameters, Token,
+    Key, KeyedMember, List, ListMember, Parameters, Token,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -68,7 +68,10 @@ fn key(key: &Key) -> Vec<u8> {
 }
 
 fn parameters(value: &Parameters) -> sf::Parameters {
-    let out: sf::Parameters = value.iter().map(|(k, v)| (key(k), bare(v))).collect();
+    let out: sf::Parameters = value
+        .iter()
+        .map(|entry| (key(&entry.key), bare(&entry.value)))
+        .collect();
     for (index, (name, _)) in out.iter().enumerate() {
         assert!(
             out[index + 1..].iter().all(|(other, _)| other != name),
@@ -120,7 +123,10 @@ fn check_list_writing(value: &List) {
 }
 
 fn check_dictionary_writing(value: &Dictionary) {
-    let entries: Vec<_> = value.iter().map(|(k, v)| (key(k), member(v))).collect();
+    let entries: Vec<_> = value
+        .iter()
+        .map(|entry| (key(&entry.key), member(&entry.value)))
+        .collect();
     let written = value.to_field_value();
     assert_eq!(
         written.as_ref().map(|v| v.as_bytes().to_vec()),
@@ -286,8 +292,12 @@ fn check_dictionary_field(lines: &[&[u8]], c0: u8, c1: u8) {
         }
         map
     };
-    let entries =
-        |value: &Dictionary| -> Vec<_> { value.iter().map(|(k, v)| (key(k), member(v))).collect() };
+    let entries = |value: &Dictionary| -> Vec<_> {
+        value
+            .iter()
+            .map(|entry| (key(&entry.key), member(&entry.value)))
+            .collect()
+    };
     for line in lines {
         let parsed = Dictionary::from_field_value(&value_of(line));
         assert_eq!(parsed, Dictionary::from_field_value(&chunked(line, c0, c1)));
@@ -299,8 +309,8 @@ fn check_dictionary_field(lines: &[&[u8]], c0: u8, c1: u8) {
     }
     let fields = section(&name, lines);
     let reference = expected(lines, sf::dictionary);
-    let ours = split(Dictionary::entries(&fields, &name), |(k, v)| {
-        (key(k), member(v))
+    let ours = split(Dictionary::entries(&fields, &name), |entry| {
+        (key(&entry.key), member(&entry.value))
     });
     assert_eq!(ours, reference);
     let (members, failure) = reference;
@@ -309,8 +319,8 @@ fn check_dictionary_field(lines: &[&[u8]], c0: u8, c1: u8) {
             let value = value.expect("the section has lines");
             assert!(failure.is_none());
             assert_eq!(entries(&value), deduplicated(members));
-            for (k, v) in value.iter() {
-                assert_eq!(value.get(k.as_str()), Some(v));
+            for entry in value.iter() {
+                assert_eq!(value.get(entry.key.as_str()), Some(&entry.value));
             }
             let combined = lines.join(&b", "[..]);
             assert_eq!(
@@ -414,7 +424,12 @@ impl<'a> Builder<'a> {
 
     fn parameters(&mut self) -> Parameters {
         (0..self.byte() % 4)
-            .filter_map(|_| Some((self.key()?, self.bare()?)))
+            .filter_map(|_| {
+                Some(KeyedMember {
+                    key: self.key()?,
+                    value: self.bare()?,
+                })
+            })
             .collect()
     }
 
@@ -444,13 +459,18 @@ fn check_built(data: &[u8]) {
         .filter_map(|_| builder.member())
         .collect();
     check_list_writing(&list);
-    let entries: Vec<(Key, ListMember)> = (0..builder.byte() % 5)
-        .filter_map(|_| Some((builder.key()?, builder.member()?)))
+    let entries: Vec<_> = (0..builder.byte() % 5)
+        .filter_map(|_| {
+            Some(KeyedMember {
+                key: builder.key()?,
+                value: builder.member()?,
+            })
+        })
         .collect();
     let dictionary: Dictionary = entries.iter().cloned().collect();
     let mut inserted = Dictionary::new();
-    for (k, v) in entries {
-        inserted.insert(k, v);
+    for KeyedMember { key, value } in entries {
+        inserted.insert(key, value);
     }
     assert_eq!(dictionary, inserted);
     check_dictionary_writing(&dictionary);
