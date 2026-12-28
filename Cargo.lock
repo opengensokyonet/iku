@@ -46,7 +46,9 @@ dependencies = [
  "iku_structured_fields",
  "nitori_call",
  "nitori_codec",
+ "nitori_hetero",
  "nitori_io",
+ "nitori_tlv",
  "sakuya_var_int",
  "snafu",
 ]
@@ -133,6 +135,7 @@ dependencies = [
  "nitori_call",
  "nitori_codec",
  "nitori_io",
+ "nitori_tlv",
  "sakuya_var_int",
  "snafu",
 ]
@@ -152,7 +155,7 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 [[package]]
 name = "nitori_bytes"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=55b2b8a15f1091065439f6e9a94bbdaa510de357#55b2b8a15f1091065439f6e9a94bbdaa510de357"
+source = "git+https://github.com/opengensokyonet/nitori?rev=af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7#af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7"
 dependencies = [
  "bytes",
  "snafu",
@@ -161,7 +164,7 @@ dependencies = [
 [[package]]
 name = "nitori_call"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=55b2b8a15f1091065439f6e9a94bbdaa510de357#55b2b8a15f1091065439f6e9a94bbdaa510de357"
+source = "git+https://github.com/opengensokyonet/nitori?rev=af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7#af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7"
 dependencies = [
  "bytes",
  "futures-core",
@@ -173,7 +176,7 @@ dependencies = [
 [[package]]
 name = "nitori_call_macros"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=55b2b8a15f1091065439f6e9a94bbdaa510de357#55b2b8a15f1091065439f6e9a94bbdaa510de357"
+source = "git+https://github.com/opengensokyonet/nitori?rev=af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7#af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -183,7 +186,7 @@ dependencies = [
 [[package]]
 name = "nitori_codec"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=55b2b8a15f1091065439f6e9a94bbdaa510de357#55b2b8a15f1091065439f6e9a94bbdaa510de357"
+source = "git+https://github.com/opengensokyonet/nitori?rev=af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7#af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7"
 dependencies = [
  "bytes",
  "nitori_call",
@@ -196,12 +199,12 @@ dependencies = [
 [[package]]
 name = "nitori_hetero"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=55b2b8a15f1091065439f6e9a94bbdaa510de357#55b2b8a15f1091065439f6e9a94bbdaa510de357"
+source = "git+https://github.com/opengensokyonet/nitori?rev=af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7#af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7"
 
 [[package]]
 name = "nitori_io"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=55b2b8a15f1091065439f6e9a94bbdaa510de357#55b2b8a15f1091065439f6e9a94bbdaa510de357"
+source = "git+https://github.com/opengensokyonet/nitori?rev=af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7#af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7"
 dependencies = [
  "bytes",
  "nitori_call",
@@ -212,7 +215,19 @@ dependencies = [
 [[package]]
 name = "nitori_iter"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/nitori?rev=55b2b8a15f1091065439f6e9a94bbdaa510de357#55b2b8a15f1091065439f6e9a94bbdaa510de357"
+source = "git+https://github.com/opengensokyonet/nitori?rev=af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7#af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7"
+
+[[package]]
+name = "nitori_tlv"
+version = "0.0.0"
+source = "git+https://github.com/opengensokyonet/nitori?rev=af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7#af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7"
+dependencies = [
+ "nitori_call",
+ "nitori_codec",
+ "nitori_hetero",
+ "nitori_io",
+ "snafu",
+]
 
 [[package]]
 name = "pin-project-lite"
@@ -241,12 +256,13 @@ dependencies = [
 [[package]]
 name = "sakuya_var_int"
 version = "0.0.0"
-source = "git+https://github.com/opengensokyonet/sakuya?rev=356de35d2e60b86579954576bc2852b41215dba9#356de35d2e60b86579954576bc2852b41215dba9"
+source = "git+https://github.com/opengensokyonet/sakuya?rev=c3e68a60ea2751bbe322b4ad790fb87652d73ab2#c3e68a60ea2751bbe322b4ad790fb87652d73ab2"
 dependencies = [
  "bytes",
  "nitori_call",
  "nitori_codec",
  "nitori_io",
+ "nitori_tlv",
  "snafu",
 ]
 
