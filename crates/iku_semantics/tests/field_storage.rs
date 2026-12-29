@@ -1,27 +1,55 @@
-use std::hash::{Hash, Hasher};
-
 use bytes::{Buf, Bytes};
 use iku_semantics::field::{FieldName, FieldValue, FieldValueError};
+use iku_semantics::token::Token;
 use nitori_bytes::AsBuf;
 
-// A different sequence of Hasher::write calls can give a different hash.
-#[derive(Default)]
-struct Writes(Vec<Vec<u8>>);
+#[path = "../../test_support/storage.rs"]
+mod storage;
 
-impl Hasher for Writes {
-    fn finish(&self) -> u64 {
-        0
-    }
+use storage::{AlternatingPrefix, writes};
 
-    fn write(&mut self, bytes: &[u8]) {
-        self.0.push(bytes.to_vec());
-    }
+#[test]
+fn alternating_chunks_preserve_equality_and_order() {
+    let bytes = b"content-length".as_slice();
+    let name = FieldName::from_lowercase(AlternatingPrefix::new(bytes)).unwrap();
+    let later = FieldName::from_lowercase(AlternatingPrefix::new(b"cookie")).unwrap();
+    assert_eq!(name, FieldName::CONTENT_LENGTH);
+    assert_eq!(
+        name.cmp(&later),
+        FieldName::CONTENT_LENGTH.cmp(&FieldName::COOKIE)
+    );
+
+    let value = FieldValue::new(AlternatingPrefix::new(bytes)).unwrap();
+    assert_eq!(FieldValue::new(bytes).unwrap(), value);
+    let token = Token::new(AlternatingPrefix::new(bytes)).unwrap();
+    assert_eq!(token, Token::new(bytes).unwrap());
+    assert_eq!(token.cmp(&token), std::cmp::Ordering::Equal);
 }
 
-fn writes(value: &impl Hash) -> Vec<Vec<u8>> {
-    let mut hasher = Writes::default();
-    value.hash(&mut hasher);
-    hasher.0
+#[test]
+fn alternating_chunks_preserve_case_insensitive_token_comparison() {
+    let token = Token::new(AlternatingPrefix::new(b"Keep-Alive")).unwrap();
+    assert!(token.eq_ignore_ascii_case(b"keep-alive"));
+    assert!(!token.eq_ignore_ascii_case(b"keep-alivX"));
+}
+
+#[test]
+fn alternating_chunks_preserve_field_hash_input() {
+    let bytes = b"abcdefgh".repeat(20);
+    let name = FieldName::from_lowercase(AlternatingPrefix::new(&bytes)).unwrap();
+    let value = FieldValue::new(AlternatingPrefix::new(&bytes)).unwrap();
+    assert_eq!(
+        writes(&name),
+        writes(&FieldName::from_lowercase(&bytes).unwrap())
+    );
+    assert_eq!(writes(&value), writes(&FieldValue::new(&bytes).unwrap()));
+}
+
+#[test]
+fn alternating_chunks_preserve_token_hash_input() {
+    let bytes = b"AbCdEfGh".repeat(20);
+    let token = Token::new(AlternatingPrefix::new(&bytes)).unwrap();
+    assert_eq!(writes(&token), writes(&Token::new(&bytes).unwrap()));
 }
 
 #[test]

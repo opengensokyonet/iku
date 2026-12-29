@@ -1,7 +1,7 @@
 //! Tokens (RFC 9110 §5.6.2).
 
 use crate::chars::is_tchar;
-use crate::field::octets::compare;
+use crate::field::octets::{self, compare};
 use bytes::{Buf, Bytes};
 use core::{
     cmp::Ordering,
@@ -152,8 +152,10 @@ pub(super) fn eq_ignore_ascii_case_buf(mut a: impl Buf, mut b: impl Buf) -> bool
         return false;
     }
     while a.has_remaining() {
-        let n = a.chunk().len().min(b.chunk().len());
-        if !a.chunk()[..n].eq_ignore_ascii_case(&b.chunk()[..n]) {
+        let left = a.chunk();
+        let right = b.chunk();
+        let n = left.len().min(right.len());
+        if !left[..n].eq_ignore_ascii_case(&right[..n]) {
             return false;
         }
         a.advance(n);
@@ -163,22 +165,17 @@ pub(super) fn eq_ignore_ascii_case_buf(mut a: impl Buf, mut b: impl Buf) -> bool
 }
 
 pub(super) fn hash_buf(mut buf: impl Buf, ignore_ascii_case: bool, state: &mut impl Hasher) {
-    // Hasher writes must have the same boundaries for every segmentation.
+    if !ignore_ascii_case {
+        return octets::hash(buf, state);
+    }
     state.write_usize(buf.remaining());
     let mut scratch = [0; 64];
     while buf.has_remaining() {
         let n = buf.remaining().min(scratch.len());
-        if !ignore_ascii_case && buf.chunk().len() >= n {
-            state.write(&buf.chunk()[..n]);
-            buf.advance(n);
-        } else {
-            let chunk = &mut scratch[..n];
-            buf.copy_to_slice(chunk);
-            if ignore_ascii_case {
-                chunk.make_ascii_lowercase();
-            }
-            state.write(chunk);
-        }
+        let chunk = &mut scratch[..n];
+        buf.copy_to_slice(chunk);
+        chunk.make_ascii_lowercase();
+        state.write(chunk);
     }
 }
 

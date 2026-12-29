@@ -1,50 +1,20 @@
 use bytes::{Buf, BufMut, Bytes};
-use core::cell::Cell;
 use iku_uri::{Authority, PathAndQuery, Scheme};
 use nitori_bytes::AsBuf;
 
-// Consecutive chunks can cover different amounts of the same prefix.
-struct AlternatingPrefix<'a> {
-    bytes: &'a [u8],
-    short: Cell<bool>,
-}
+#[path = "../../test_support/storage.rs"]
+mod storage;
 
-impl<'a> AlternatingPrefix<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
-        Self {
-            bytes,
-            short: Cell::new(false),
-        }
-    }
-}
+use storage::{AlternatingPrefix, writes};
 
-impl AsBuf for AlternatingPrefix<'_> {
-    type Buf<'a>
-        = AlternatingPrefix<'a>
-    where
-        Self: 'a;
-
-    fn as_buf(&self) -> Self::Buf<'_> {
-        AlternatingPrefix::new(self.bytes)
-    }
-}
-
-impl Buf for AlternatingPrefix<'_> {
-    fn remaining(&self) -> usize {
-        self.bytes.len()
-    }
-
-    fn chunk(&self) -> &[u8] {
-        if self.short.replace(!self.short.get()) {
-            &self.bytes[..self.bytes.len().min(1)]
-        } else {
-            self.bytes
-        }
-    }
-
-    fn advance(&mut self, count: usize) {
-        self.bytes.advance(count);
-    }
+#[test]
+fn alternating_chunks_preserve_path_equality_and_hash_input() {
+    let text = format!("/{}?Q=%2F", "Ab".repeat(70));
+    let bytes = text.as_bytes();
+    let path = PathAndQuery::new(AlternatingPrefix::new(bytes)).unwrap();
+    let contiguous = PathAndQuery::new(bytes).unwrap();
+    assert_eq!(path, contiguous);
+    assert_eq!(writes(&path), writes(&contiguous));
 }
 
 #[test]

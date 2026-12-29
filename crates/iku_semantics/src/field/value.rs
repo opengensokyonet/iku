@@ -13,13 +13,20 @@ use snafu::Snafu;
 /// no other control character and no leading or trailing space or HTAB, and
 /// it can be empty.
 ///
-/// RFC 9110 lets a recipient replace CR, LF and NUL with spaces instead of
-/// rejecting them, and retain the other control characters in a safe context;
-/// this type rejects all of them, as HTTP/2 and HTTP/3 must ([RFC 9114 §4.2]).
-/// An HTTP/1.1 reader that replaces CR, LF and NUL does so before it constructs
-/// the value.
+/// This type enforces the full field value syntax of RFC 9110 §5.5.
+/// An HTTP/1.1 reader that replaces CR, LF or NUL with spaces must do so
+/// before constructing the value.
 ///
-/// [RFC 9114 §4.2]: https://www.rfc-editor.org/rfc/rfc9114.html#section-4.2
+/// HTTP/2 implementations SHOULD validate the full syntax. At a minimum,
+/// they MUST treat messages with CR, LF or NUL anywhere in a value, or
+/// SP or HTAB at either end, as malformed ([RFC 9113 §8.2.1]).
+///
+/// HTTP/3 implementations MUST treat a request or response as malformed
+/// if a field value contains any character forbidden by `field-content`
+/// ([RFC 9114 §10.3]).
+///
+/// [RFC 9113 §8.2.1]: https://www.rfc-editor.org/rfc/rfc9113.html#section-8.2.1
+/// [RFC 9114 §10.3]: https://www.rfc-editor.org/rfc/rfc9114.html#section-10.3
 #[derive(Clone)]
 pub struct FieldValue<D = Bytes>(D);
 

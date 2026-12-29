@@ -66,17 +66,22 @@ pub(crate) fn hash_octets<const LOWERCASE: bool>(mut bytes: impl Buf, state: &mu
     let mut scratch = [0; 64];
     while bytes.has_remaining() {
         let len = bytes.remaining().min(scratch.len());
-        if !LOWERCASE && bytes.chunk().len() >= len {
-            state.write(&bytes.chunk()[..len]);
+        let chunk = bytes.chunk();
+        if !LOWERCASE && chunk.len() >= len {
+            state.write(&chunk[..len]);
             bytes.advance(len);
-        } else {
-            let chunk = &mut scratch[..len];
-            bytes.copy_to_slice(chunk);
-            if LOWERCASE {
-                chunk.make_ascii_lowercase();
-            }
-            state.write(chunk);
+            continue;
         }
+        let first = chunk.len().min(len);
+        scratch[..first].copy_from_slice(&chunk[..first]);
+        bytes.advance(first);
+        if first < len {
+            bytes.copy_to_slice(&mut scratch[first..len]);
+        }
+        if LOWERCASE {
+            scratch[..len].make_ascii_lowercase();
+        }
+        state.write(&scratch[..len]);
     }
 }
 

@@ -5,8 +5,10 @@ use core::{cmp::Ordering, hash::Hasher};
 
 pub(crate) fn compare(mut a: impl Buf, mut b: impl Buf) -> Ordering {
     while a.has_remaining() && b.has_remaining() {
-        let n = a.chunk().len().min(b.chunk().len());
-        let order = a.chunk()[..n].cmp(&b.chunk()[..n]);
+        let left = a.chunk();
+        let right = b.chunk();
+        let n = left.len().min(right.len());
+        let order = left[..n].cmp(&right[..n]);
         if order != Ordering::Equal {
             return order;
         }
@@ -16,18 +18,22 @@ pub(crate) fn compare(mut a: impl Buf, mut b: impl Buf) -> Ordering {
     a.remaining().cmp(&b.remaining())
 }
 
-pub(super) fn hash(mut buf: impl Buf, state: &mut impl Hasher) {
+pub(crate) fn hash(mut buf: impl Buf, state: &mut impl Hasher) {
     // A Hasher can distinguish one write from two. Feed it a length and
     // fixed-size writes regardless of the source's chunk boundaries.
     state.write_usize(buf.remaining());
     let mut scratch = [0; 64];
     while buf.has_remaining() {
         let n = buf.remaining().min(scratch.len());
-        if buf.chunk().len() >= n {
-            state.write(&buf.chunk()[..n]);
+        let chunk = buf.chunk();
+        if chunk.len() >= n {
+            state.write(&chunk[..n]);
             buf.advance(n);
         } else {
-            buf.copy_to_slice(&mut scratch[..n]);
+            let first = chunk.len();
+            scratch[..first].copy_from_slice(chunk);
+            buf.advance(first);
+            buf.copy_to_slice(&mut scratch[first..n]);
             state.write(&scratch[..n]);
         }
     }

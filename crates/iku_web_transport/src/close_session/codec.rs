@@ -37,6 +37,15 @@ use snafu::{IntoError, ResultExt, Snafu};
 /// at the first unread byte of the value. A caller that may drop it counts the
 /// bytes that it takes from the stream itself, for example by reading through
 /// a `nitori_io::adapters::ReadLimit`, to know where.
+///
+/// # Panics
+///
+/// Only the synchronous methods `sync_read_close_session` and
+/// `sync_read_close_session_unpin` require immediate completion. The host
+/// and every read through nested adapters must always be ready. The
+/// operation waits only for reads. If the first poll returns `Pending`,
+/// these methods panic. Bytes already read stay consumed, so restarting
+/// at the current position would skip that prefix.
 #[call(sync)]
 pub async fn read_close_session<F: Read<Metadata: Combine>, A: ReceiverAccess<Family = F>>(
     io: &mut A,
@@ -133,6 +142,15 @@ impl<O> MapOptions<()> for BorrowedOptions<'_, O> {
 ///
 /// [`WriteCloseSessionValueError`] if writing fails. The bytes written before
 /// are not taken back.
+///
+/// # Panics
+///
+/// Only the synchronous methods `sync_write_close_session_value` and
+/// `sync_write_close_session_value_unpin` require immediate completion.
+/// The host and every write through nested adapters must always be ready.
+/// The operation waits only for writes. If the first poll returns `Pending`,
+/// these methods panic. Bytes already written stay in the sink, so
+/// restarting the value would duplicate that prefix.
 #[call(sync)]
 pub async fn write_close_session_value<
     F: Write<O, Report: Combine>,

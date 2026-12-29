@@ -14,10 +14,26 @@ use snafu::Snafu;
 mod codec;
 
 pub use codec::{
-    ReadCloseSession, ReadCloseSessionError, ReadCloseSessionExt, ReadCloseSessionHostExt,
-    WriteCloseSessionValue, WriteCloseSessionValueError, WriteCloseSessionValueExt,
-    WriteCloseSessionValueHostExt, read_close_session, write_close_session_value,
+    ReadCloseSession, ReadCloseSessionError, ReadCloseSessionExt, WriteCloseSessionValue,
+    WriteCloseSessionValueError, WriteCloseSessionValueExt, read_close_session,
+    write_close_session_value,
 };
+
+/// Host methods for [`read_close_session`].
+///
+/// # Panics
+///
+/// The `sync_*` methods require an always-ready host and read adapters.
+/// They panic on `Pending` and leave any bytes already read consumed.
+pub use codec::ReadCloseSessionHostExt;
+
+/// Host methods for [`write_close_session_value`].
+///
+/// # Panics
+///
+/// The `sync_*` methods require an always-ready host and write adapters.
+/// They panic on `Pending` and leave any bytes already written in the sink.
+pub use codec::WriteCloseSessionValueHostExt;
 
 /// The bytes of the Application Error Code at the start of the value.
 const ERROR_CODE_LEN: u32 = 4;

@@ -166,6 +166,15 @@ impl<L: Field> FieldSection<L> {
     ///
     /// A single line is returned without copying.
     ///
+    /// Use this only for fields that allow comma-separated values. For
+    /// `Cookie`, the comma would change the meaning of the field. When
+    /// leaving HTTP/2 or HTTP/3, use [`RequestHead::try_into_plain`] or
+    /// [`ResponseHead::try_into_plain`] to join Cookie lines with `"; "`
+    /// (RFC 9113 §8.2.3, RFC 9114 §4.2.1).
+    ///
+    /// [`RequestHead::try_into_plain`]: crate::head::RequestHead::try_into_plain
+    /// [`ResponseHead::try_into_plain`]: crate::head::ResponseHead::try_into_plain
+    ///
     /// # Errors
     ///
     /// [`SetCookieNotCombinableError`] for `set-cookie`, whose lines cannot be

@@ -8,7 +8,7 @@
 
 use bytes::{Buf, Bytes};
 use iku_semantics::field::{
-    Field, FieldLine, FieldLineWithoutIndexing, FieldName, FieldSection, FieldValue, PlainFieldLine,
+    FieldLine, FieldLineWithoutIndexing, FieldName, FieldSection, FieldValue, PlainFieldLine,
 };
 use iku_structured_fields::{BareItem, Dictionary, InnerList, Item, List, ListMember, Parameters};
 use nitori_bytes::AsBuf;
@@ -127,35 +127,31 @@ fn run(header_type: &str, raw: &[String]) -> Result<(Value, Option<String>), Str
         fields.append(FieldLine::with_default_indexing(name.clone(), value));
         segmented.append(FieldLineWithoutIndexing::new(name.clone(), split.unwrap()));
     }
-    let result = parse(header_type, &fields, &name);
-    assert_eq!(
-        parse(header_type, &segmented, &name),
-        result,
-        "{header_type}: {raw:?}"
-    );
-    result
-}
+    macro_rules! parse {
+        ($kind:ident) => {{
+            let result = $kind::from_fields(&fields, &name);
+            assert_eq!(
+                $kind::from_fields(&segmented, &name),
+                result,
+                "{header_type}: {raw:?}"
+            );
+            result.map_err(|error| format!("{error:?}"))?
+        }};
+    }
 
-fn parse<L: Field>(
-    header_type: &str,
-    fields: &FieldSection<L>,
-    name: &FieldName,
-) -> Result<(Value, Option<String>), String> {
     let line = |value: FieldValue| String::from_utf8_lossy(value.as_bytes()).into_owned();
     match header_type {
-        "item" => match Item::from_fields(fields, name).map_err(|e| e.to_string())? {
+        "item" => match parse!(Item) {
             None => Err("no line".into()),
             Some(parsed) => Ok((item_json(&parsed), Some(line(parsed.to_field_value())))),
         },
         "list" => {
-            let parsed = List::from_fields(fields, name).map_err(|e| e.to_string())?;
-            let parsed = parsed.unwrap_or_default();
+            let parsed = parse!(List).unwrap_or_default();
             let json = Value::Array(parsed.as_slice().iter().map(member_json).collect());
             Ok((json, parsed.to_field_value().map(line)))
         }
         "dictionary" => {
-            let parsed = Dictionary::from_fields(fields, name).map_err(|e| e.to_string())?;
-            let parsed = parsed.unwrap_or_default();
+            let parsed = parse!(Dictionary).unwrap_or_default();
             let json = Value::Array(
                 parsed
                     .iter()
