@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/iku_capsule",
+    "crates/iku_field_coding",
     "crates/iku_pseudo_headers",
     "crates/iku_pseudo_headers_extended_connect",
     "crates/iku_semantics",
@@ -18,9 +19,9 @@ publish = false
 license = "Apache-2.0 OR MIT"
 
 [workspace.dependencies]
-nitori_bytes = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7", default-features = false }
-nitori_iter = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7", default-features = false }
-nitori_hetero = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7", default-features = false }
+nitori_bytes = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "8e55881480756ffbbaeb5981f125385591b4b219", default-features = false }
+nitori_iter = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "8e55881480756ffbbaeb5981f125385591b4b219", default-features = false }
+nitori_hetero = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "8e55881480756ffbbaeb5981f125385591b4b219", default-features = false }
 iku_capsule = { path = "crates/iku_capsule" }
 iku_pseudo_headers = { path = "crates/iku_pseudo_headers" }
 iku_semantics = { path = "crates/iku_semantics" }
@@ -28,9 +29,9 @@ iku_semantics_extended_connect = { path = "crates/iku_semantics_extended_connect
 iku_structured_fields = { path = "crates/iku_structured_fields" }
 iku_uri = { path = "crates/iku_uri" }
 bytes = { version = "1.12.1", default-features = false }
-snafu = { version = "0.9.2", git = "https://github.com/opengensokyonet/snafu", rev = "03cb8d2e52a3b0b33a39cc3d4ce8a7075fa4ab58", default-features = false, features = ["rust_1_81"] }
-nitori_call = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7", default-features = false }
-nitori_codec = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7", default-features = false }
-sakuya_var_int = { version = "0.0.0", git = "https://github.com/opengensokyonet/sakuya", rev = "c3e68a60ea2751bbe322b4ad790fb87652d73ab2" }
-nitori_io = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7", default-features = false }
-nitori_tlv = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "af8f4df4169d83df1ed39c8a52fc29ca0a35e4f7" }
+snafu = { version = "0.9.2", git = "https://github.com/opengensokyonet/snafu", rev = "e3b2dea3866df6cb7e7f6df4d1fcfbfec01d2520", default-features = false, features = ["rust_1_81"] }
+nitori_call = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "8e55881480756ffbbaeb5981f125385591b4b219", default-features = false }
+nitori_codec = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "8e55881480756ffbbaeb5981f125385591b4b219", default-features = false }
+sakuya_var_int = { version = "0.0.0", git = "https://github.com/opengensokyonet/sakuya", rev = "ff69a5209a08542f783d6d8d01501d1c419beba6" }
+nitori_io = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "8e55881480756ffbbaeb5981f125385591b4b219", default-features = false }
+nitori_tlv = { version = "0.0.0", git = "https://github.com/opengensokyonet/nitori", rev = "8e55881480756ffbbaeb5981f125385591b4b219" }

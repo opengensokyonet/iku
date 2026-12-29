@@ -1,0 +1,11 @@
+[package]
+name = "iku_field_coding"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Prefixed integers and Huffman coding shared by HPACK and QPACK"
+
+[dependencies]
+bytes.workspace = true
+snafu.workspace = true

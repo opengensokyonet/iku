@@ -1,6 +1,6 @@
 # iku
 
-The parts of HTTP that every HTTP version shares, for Open Gensokyo Network, administratively supported by Starspun Works: the semantics of RFC 9110, the parts of a URI that HTTP uses (RFC 3986), structured fields (RFC 9651) and the Capsule Protocol (RFC 9297), each in a package of its own. The HTTP/3, HTTP/2 and HTTP/1.1 implementations of Open Gensokyo Network build on it.
+iku provides the parts of HTTP shared across versions for Open Gensokyo Network, administratively supported by Starspun Works. It covers HTTP semantics (RFC 9110), the parts of a URI that HTTP uses (RFC 3986), structured fields (RFC 9651), the Capsule Protocol (RFC 9297) and the integer and Huffman codecs shared by HPACK and QPACK. The HTTP/3, HTTP/2 and HTTP/1.1 implementations of Open Gensokyo Network build on it.
 
 The repository is at an early stage. The APIs are experimental and are not stable production APIs.
 
@@ -14,6 +14,7 @@ Each package documents itself in its crate documentation; `cargo doc --workspace
 | [`crates/iku_semantics_extended_connect`](crates/iku_semantics_extended_connect/src/lib.rs) | The extended CONNECT request form (RFC 8441, RFC 9220). | yes |
 | [`crates/iku_pseudo_headers`](crates/iku_pseudo_headers/src/lib.rs) | The typed pseudo-header fields shared by HTTP/2 and HTTP/3. | yes |
 | [`crates/iku_pseudo_headers_extended_connect`](crates/iku_pseudo_headers_extended_connect/src/lib.rs) | The `:protocol` pseudo-header field of extended CONNECT. | yes |
+| [`crates/iku_field_coding`](crates/iku_field_coding/src/lib.rs) | Prefixed integers and static Huffman coding for HPACK and QPACK. | yes |
 | [`crates/iku_uri`](crates/iku_uri/src/lib.rs) | The parts of a target URI that HTTP uses (RFC 3986). | yes |
 | [`crates/iku_structured_fields`](crates/iku_structured_fields/src/lib.rs) | Structured field values (RFC 9651), parsed and serialized. | yes |
 | [`crates/iku_capsule`](crates/iku_capsule/src/lib.rs) | The Capsule Protocol (RFC 9297 §3). | yes |
@@ -21,15 +22,17 @@ Each package documents itself in its crate documentation; `cargo doc --workspace
 
 ## Specifications
 
-iku implements the following RFCs and Internet-Drafts in its own code. Specifications that it only refers to, such as HPACK and QPACK (for the indexing policies of field lines), are not listed. The HTTP/3, HTTP/2 and HTTP/1.1 implementations of Open Gensokyo Network build on iku and implement the rest of their protocols.
+The table lists the parts of each specification implemented in iku. Each HTTP version implements the rest of its protocol.
 
 | Specification | Status | Packages | Notes |
 | --- | --- | --- | --- |
 | [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986) Uniform Resource Identifier (URI): Generic Syntax | Implemented | `iku_uri` | Only the parts of a target URI that HTTP uses: the scheme, the authority (a registered name, an IPv4 address, an IPv6 address or an IPvFuture literal, with a port) and either an absolute path with an optional query or an empty path. Fragments, relative references and reference resolution are not part of it. |
+| [RFC 7541](https://www.rfc-editor.org/rfc/rfc7541) HPACK | Implemented | `iku_field_coding` | Prefixed integers (§5.1) and Huffman payloads (§5.2 and Appendix B). Integers retain any extra continuation octets. The caller sets the decoded string size limit. |
 | [RFC 8441](https://www.rfc-editor.org/rfc/rfc8441) Bootstrapping WebSockets with HTTP/2 | Implemented | `iku_semantics_extended_connect`, `iku_pseudo_headers_extended_connect`, `iku_semantics` | The `:protocol` pseudo-header field and the extended CONNECT request form (§4). The SETTINGS parameter and the use for WebSockets are left to the HTTP version. |
 | [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) HTTP Semantics | In progress | `iku_semantics`, `iku_uri` | Checked value types for the head of a message: tokens, field names, field values and field sections, methods, status codes, request targets, and request and response heads, with the `Content-Length`, `Host`, `TE` and `Connection` fields. Content, content negotiation, conditional requests, range requests, caching and authentication are not covered. |
 | [RFC 9113](https://www.rfc-editor.org/rfc/rfc9113) HTTP/2 | Implemented | `iku_pseudo_headers`, `iku_semantics` | Only what HTTP/2 and HTTP/3 share: field names and values (§8.2), connection-specific fields, `TE`, `Cookie` joining, and request and response pseudo-header fields (§8.3). Framing, streams and the rest belong to the HTTP/2 implementation. |
 | [RFC 9114](https://www.rfc-editor.org/rfc/rfc9114) HTTP/3 | Implemented | `iku_pseudo_headers`, `iku_semantics` | As for RFC 9113, for §4.2 and §4.3. Framing, streams and the rest belong to the HTTP/3 implementation. |
+| [RFC 9204](https://www.rfc-editor.org/rfc/rfc9204) QPACK | Implemented | `iku_field_coding` | The same integer and Huffman codecs as HPACK (§4.1). Each protocol handles its own string framing, tables and field representations. |
 | [RFC 9220](https://www.rfc-editor.org/rfc/rfc9220) Bootstrapping WebSockets with HTTP/3 | Implemented | `iku_semantics_extended_connect`, `iku_pseudo_headers_extended_connect`, `iku_semantics` | The same request form as for RFC 8441. The SETTINGS parameter is left to the HTTP version. |
 | [RFC 9297](https://www.rfc-editor.org/rfc/rfc9297) HTTP Datagrams and the Capsule Protocol | Implemented | `iku_capsule` | Section 3 only: capsule headers and values, the `Capsule-Protocol` field and the fields that the protocol forbids. HTTP Datagrams themselves are left to the HTTP version, and the value of a DATAGRAM capsule is not read. |
 | [RFC 9651](https://www.rfc-editor.org/rfc/rfc9651) Structured Field Values for HTTP | Implemented | `iku_structured_fields` | Items, lists and dictionaries, with all bare item types including dates and display strings. Passes the HTTP working group's test vectors. |
@@ -72,4 +75,4 @@ To replay a saved input, pass its file path after the target, for example `cargo
 
 ## License
 
-Software and code examples are licensed under either [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option. Explanatory documentation is licensed under [CC BY 4.0](LICENSE-CC-BY). Contributors retain copyright in their contributions. Project names and logos are not licensed as trademarks by these licenses.
+Software and code examples are licensed under either [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option. The Huffman code table carries the [IETF notice for RFC 7541](crates/iku_field_coding/LICENSE-RFC7541). Explanatory documentation is licensed under [CC BY 4.0](LICENSE-CC-BY). Contributors retain copyright in their contributions. Project names and logos are not licensed as trademarks by these licenses.
