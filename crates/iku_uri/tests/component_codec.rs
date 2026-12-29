@@ -2,7 +2,7 @@ use bytes::{Buf, BufMut, Bytes};
 use iku_uri::{Authority, PathAndQuery, Scheme};
 use nitori_bytes::AsBuf;
 
-#[path = "../../test_support/storage.rs"]
+#[path = "../../../test_support/storage.rs"]
 mod storage;
 
 use storage::{AlternatingPrefix, writes};

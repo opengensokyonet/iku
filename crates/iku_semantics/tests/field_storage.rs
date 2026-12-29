@@ -3,7 +3,7 @@ use iku_semantics::field::{FieldName, FieldValue, FieldValueError};
 use iku_semantics::token::Token;
 use nitori_bytes::AsBuf;
 
-#[path = "../../test_support/storage.rs"]
+#[path = "../../../test_support/storage.rs"]
 mod storage;
 
 use storage::{AlternatingPrefix, writes};
