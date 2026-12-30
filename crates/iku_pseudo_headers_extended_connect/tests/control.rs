@@ -1,8 +1,9 @@
-use bytes::Bytes;
+use bytes::{Buf, Bytes};
 use core::marker::PhantomData;
 use iku_pseudo_headers::{
-    AuthorityField, MethodField, Part as Http, PathField, PseudoHeaderCollector, PseudoHeaderKind,
-    PseudoHeadersPart, SchemeField, StatusField, StorageFor,
+    AuthorityField, MethodField, ParsePseudoHeaderValue, Part as Http, PathField, PseudoHeader,
+    PseudoHeaderCollector, PseudoHeaderKind, PseudoHeadersPart, SchemeField, StatusField,
+    StorageFor,
 };
 use iku_pseudo_headers_extended_connect::{ExtendedConnect, Part, ProtocolField};
 use iku_semantics::{
@@ -17,6 +18,7 @@ use iku_semantics::{
     host::HostField,
     method::Method,
     target::{DoubleSlashPathError, EmptyPathError, MissingAuthorityError, TargetUriError},
+    token::TokenError,
 };
 use iku_semantics_extended_connect::IndexedExtendedConnect;
 use iku_uri::{Authority, PathAndQuery, Scheme};
@@ -40,7 +42,7 @@ fn extended(explicit: bool) -> ExtendedConnect {
     for (line, (name, value, indexing)) in [
         (":method", "CONNECT", NoInsert),
         (":scheme", "HtTpS", Allow),
-        (":protocol", "WebSocket/Case", Never),
+        (":protocol", "WebSocket", Never),
         (":path", "/Chat?A=b", NoInsert),
     ]
     .into_iter()
@@ -96,7 +98,7 @@ fn control_preserves_the_selected_authority_and_each_independent_policy() {
             returned.protocol.value.as_bytes().as_ptr(),
             original_protocol
         );
-        assert_eq!(returned.protocol.value.as_bytes(), b"WebSocket/Case");
+        assert_eq!(returned.protocol.value.as_bytes(), b"WebSocket");
         assert_eq!(returned.path.value.as_bytes(), b"/Chat?A=b");
         assert_eq!(returned.scheme.value.as_bytes(), b"HtTpS");
         let authority = returned.authority.unwrap();
@@ -123,11 +125,34 @@ fn control_preserves_the_selected_authority_and_each_independent_policy() {
         };
         assert_eq!(plain.method(), &Method::CONNECT);
         assert_eq!(plain.protocol.as_bytes().as_ptr(), original_protocol);
+        assert_eq!(plain.protocol.to_bytes(), b"WebSocket".as_slice());
         assert_eq!(
             plain.target().path_and_query.as_bytes().as_ptr(),
             original_path
         );
         assert_eq!(plain.target().authority.unwrap().host_bytes(), expected);
+    }
+}
+
+#[test]
+fn protocol_field_requires_one_token_at_every_split() {
+    type Value<D> = <ProtocolField as PseudoHeader>::Value<D>;
+    assert_eq!(Value::parse_value(Bytes::new()), Err(TokenError::Empty));
+    for input in [b"websocket".as_slice(), b"WebSocket", b"webtransport"] {
+        for split in 0..=input.len() {
+            let (first, last) = input.split_at(split);
+            let value = Value::parse_value(first.chain(last)).unwrap();
+            assert_eq!(value.to_bytes(), input);
+        }
+    }
+    let versioned = b"WebSocket/Case";
+    for split in 0..=versioned.len() {
+        let (first, last) = versioned.split_at(split);
+        assert!(matches!(
+            Value::parse_value(first.chain(last)),
+            Err(TokenError::InvalidCharacter { source })
+                if source.byte() == b'/' && source.index() == 9
+        ));
     }
 }
 
@@ -188,7 +213,7 @@ fn extended_control_projects_each_field_storage_and_retains_borrows() {
     let method = *b"CONNECT";
     let scheme = *b"HtTpS";
     let path = *b"/Chat?A=b";
-    let protocol = *b"WebSocket/Case";
+    let protocol = *b"webtransport";
     let host = *b"Chat.Example";
     let mut fields =
         PseudoHeaderCollector::<Fields, Mixed<'_>>::new(PseudoHeaderKind::Request).unwrap();
@@ -252,6 +277,10 @@ fn extended_control_projects_each_field_storage_and_retains_borrows() {
     assert_eq!(returned.authority.unwrap().indexing, Never);
     assert_eq!(returned.path.indexing, Never);
     assert_eq!(returned.protocol.indexing, NoInsert);
+    assert_eq!(
+        returned.protocol.value.to_bytes(),
+        b"webtransport".as_slice()
+    );
     assert_eq!(
         returned.protocol.value.as_bytes().as_ptr(),
         protocol.as_ptr()

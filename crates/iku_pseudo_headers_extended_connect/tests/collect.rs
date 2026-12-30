@@ -7,8 +7,7 @@ use iku_pseudo_headers::{
 use iku_pseudo_headers_extended_connect::{Part, ProtocolField};
 use iku_semantics::{
     field::{FieldIndexing, WithIndexing},
-    protocol::{Protocol, ProtocolError},
-    token::TokenError,
+    token::{InvalidTokenCharacterError, Token, TokenError},
 };
 use nitori_hetero::{list::Concat, sum};
 
@@ -34,15 +33,21 @@ fn protocol_is_only_known_with_extended_connect_selected() {
     extended
         .read_field(1, b":protocol", protocol, FieldIndexing::Never)
         .unwrap();
-    let field: WithIndexing<Protocol> = extended.take::<ProtocolField, _>().unwrap();
+    let field: WithIndexing<Token> = extended.take::<ProtocolField, _>().unwrap();
     assert_eq!(field.value.as_bytes(), b"WebSocket");
     assert_eq!(field.value.to_bytes().as_ptr(), start);
     assert_eq!(field.indexing, FieldIndexing::Never);
 }
 
 #[test]
-fn protocol_rejections_distinguish_name_from_version_and_allow_retry() {
-    for input in [b"web socket".as_slice(), b"web/ "] {
+fn invalid_protocol_reports_the_first_non_token_byte_and_allows_retry() {
+    for (input, offset, byte) in [
+        (b"web socket".as_slice(), 3, b' '),
+        (b"WebSocket/Case", 9, b'/'),
+        (b"web/1", 3, b'/'),
+        (b"/web", 0, b'/'),
+        (b"web/", 3, b'/'),
+    ] {
         let mut collector =
             PseudoHeaderCollector::<CombinedFields>::new(PseudoHeaderKind::Request).unwrap();
         let error = collector
@@ -61,29 +66,27 @@ fn protocol_rejections_distinguish_name_from_version_and_allow_retry() {
         else {
             panic!("expected an invalid protocol value");
         };
-        let protocol = sum::get::<ProtocolError, _, _>(source.as_sum()).unwrap();
+        let token = sum::get::<TokenError, _, _>(source.as_sum()).unwrap();
         assert_eq!(error.source().unwrap().to_string(), source.to_string());
-        assert_eq!(source.to_string(), protocol.to_string());
-        let (token, offset) = match (input, protocol) {
-            (b"web socket", ProtocolError::Name { source }) => (source, 3),
-            (b"web/ ", ProtocolError::Version { source }) => (source, 0),
-            _ => panic!("unexpected protocol error for {input:?}: {protocol:?}"),
-        };
-        assert_eq!(
-            source.source().unwrap().downcast_ref::<TokenError>(),
-            Some(token)
-        );
+        assert_eq!(source.to_string(), token.to_string());
         let TokenError::InvalidCharacter { source: character } = token else {
             panic!("expected an invalid token character");
         };
+        assert_eq!(
+            source
+                .source()
+                .unwrap()
+                .downcast_ref::<InvalidTokenCharacterError>(),
+            Some(character)
+        );
         assert_eq!(character.index(), offset);
-        assert_eq!(character.byte(), b' ');
+        assert_eq!(character.byte(), byte);
         assert!(collector.get::<ProtocolField, _>().is_none());
         collector
             .read_field(
                 4,
                 b":protocol",
-                Bytes::from_static(b"web/1"),
+                Bytes::from_static(b"webtransport"),
                 FieldIndexing::Never,
             )
             .unwrap();
@@ -93,7 +96,7 @@ fn protocol_rejections_distinguish_name_from_version_and_allow_retry() {
                 .unwrap()
                 .value
                 .as_bytes(),
-            b"web/1"
+            b"webtransport"
         );
     }
 }

@@ -50,8 +50,8 @@
 //! Raw access preserves the input spelling. When encoded, schemes and hosts
 //! are lowercase and ports use decimal digits without leading zeros; the
 //! spelling of the method, path, query and protocol is preserved. Comparisons
-//! and hashing ignore ASCII case in the scheme, the host and the protocol
-//! name, while the protocol version is case-sensitive. Use
+//! and hashing ignore ASCII case in the scheme and host. The `:protocol`
+//! value is a single case-sensitive token. Use
 //! [`Authority::eq_normalized`](iku_uri::Authority::eq_normalized) to account
 //! for default ports, IP addresses and percent-encoded unreserved characters.
 //!

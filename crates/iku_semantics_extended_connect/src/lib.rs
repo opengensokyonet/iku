@@ -12,6 +12,10 @@
 //! [`IndexedExtendedConnect`] from this package. The extended form selects the
 //! storage of its protocol separately from that of the other control data.
 //!
+//! The `:protocol` value is a single case-sensitive [`Token`]. To reuse an
+//! Upgrade [`Protocol`](iku_semantics::protocol::Protocol), call
+//! `Token::try_from(protocol)`. This fails if the protocol has a version.
+//!
 //! The package does not use the standard library; it needs `alloc`.
 //!
 //! [RFC 8441 §4]: https://www.rfc-editor.org/rfc/rfc8441.html#section-4
@@ -31,8 +35,8 @@ use iku_semantics::{
     field::{FieldIndexing, WithIndexing},
     head::{IndexedRequestControl, IntoOwnedIndexing, IntoPlain, RequestControl},
     method::Method,
-    protocol::Protocol,
     target::{IndexedTargetUri, IndexedTargetUriRef, TargetUri, TargetUriRef},
+    token::Token,
 };
 use nitori_bytes::AsBuf;
 use nitori_hetero::sum::Alternative;
@@ -46,8 +50,8 @@ pub struct ExtendedConnect<
     P: AsBuf = Bytes,
     R: AsBuf = Bytes,
 > {
-    /// The protocol to speak through the tunnel.
-    pub protocol: Protocol<R>,
+    /// The case-sensitive protocol token for the tunnel.
+    pub protocol: Token<R>,
     /// The target URI, including the path and query.
     pub target: TargetUri<S, A, P>,
     method_data: PhantomData<fn() -> M>,
@@ -121,8 +125,8 @@ pub struct IndexedExtendedConnect<
 > {
     /// The policy of the fixed CONNECT method.
     pub method_indexing: FieldIndexing,
-    /// The protocol and its policy.
-    pub protocol: WithIndexing<Protocol<R>>,
+    /// The case-sensitive protocol token and its policy.
+    pub protocol: WithIndexing<Token<R>>,
     /// The target URI with a policy for each component.
     pub target: IndexedTargetUri<S, A, P>,
     method_data: PhantomData<fn() -> M>,
@@ -281,10 +285,10 @@ impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf> IndexedRequestControl
 /// A combination containing only ordinary HTTP cannot construct it.
 ///
 /// ```compile_fail,E0599
-/// use iku_semantics::{head::HttpRequestControl, protocol::Protocol, target::TargetUri};
+/// use iku_semantics::{head::HttpRequestControl, target::TargetUri, token::Token};
 /// use iku_semantics_extended_connect::ExtendedConnectRequests;
 /// type Http = HttpRequestControl;
-/// fn request(protocol: Protocol, target: TargetUri) -> Http {
+/// fn request(protocol: Token, target: TargetUri) -> Http {
 ///     Http::extended_connect(protocol, target)
 /// }
 /// ```
@@ -292,9 +296,9 @@ impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf> IndexedRequestControl
 /// An authority or an asterisk alone cannot serve as the target.
 ///
 /// ```compile_fail,E0308
-/// use iku_semantics::{protocol::Protocol, target::RequestTarget};
+/// use iku_semantics::{target::RequestTarget, token::Token};
 /// use iku_semantics_extended_connect::{ExtendedConnect, ExtendedConnectRequests};
-/// fn request(protocol: Protocol, target: RequestTarget) -> ExtendedConnect {
+/// fn request(protocol: Token, target: RequestTarget) -> ExtendedConnect {
 ///     ExtendedConnect::extended_connect(protocol, target)
 /// }
 /// ```
@@ -309,13 +313,13 @@ pub trait ExtendedConnectRequests<
 {
     /// Constructs the request for `protocol` at `target`. A control type
     /// with indexing policies uses Allow for every part of the control data.
-    fn extended_connect(protocol: Protocol<R>, target: TargetUri<S, A, P>) -> Self;
+    fn extended_connect(protocol: Token<R>, target: TargetUri<S, A, P>) -> Self;
 }
 
 impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf> ExtendedConnectRequests<(), M, S, A, P, R>
     for ExtendedConnect<M, S, A, P, R>
 {
-    fn extended_connect(protocol: Protocol<R>, target: TargetUri<S, A, P>) -> Self {
+    fn extended_connect(protocol: Token<R>, target: TargetUri<S, A, P>) -> Self {
         Self {
             protocol,
             target,
@@ -338,7 +342,7 @@ pub trait IndexedExtendedConnectRequests<
     /// Constructs the request for `protocol` at `target` with the supplied policies.
     fn extended_connect_with_indexing_policy(
         method: FieldIndexing,
-        protocol: WithIndexing<Protocol<R>>,
+        protocol: WithIndexing<Token<R>>,
         target: IndexedTargetUri<S, A, P>,
     ) -> Self;
 }
@@ -346,7 +350,7 @@ pub trait IndexedExtendedConnectRequests<
 impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf> ExtendedConnectRequests<(), M, S, A, P, R>
     for IndexedExtendedConnect<M, S, A, P, R>
 {
-    fn extended_connect(protocol: Protocol<R>, target: TargetUri<S, A, P>) -> Self {
+    fn extended_connect(protocol: Token<R>, target: TargetUri<S, A, P>) -> Self {
         Self::extended_connect_with_indexing_policy(
             FieldIndexing::Allow,
             WithIndexing {
@@ -363,7 +367,7 @@ impl<M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf>
 {
     fn extended_connect_with_indexing_policy(
         method: FieldIndexing,
-        protocol: WithIndexing<Protocol<R>>,
+        protocol: WithIndexing<Token<R>>,
         target: IndexedTargetUri<S, A, P>,
     ) -> Self {
         Self {
@@ -380,7 +384,7 @@ impl<I, M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf, T>
 where
     T: Alternative<ExtendedConnect<M, S, A, P, R>, I>,
 {
-    fn extended_connect(protocol: Protocol<R>, target: TargetUri<S, A, P>) -> Self {
+    fn extended_connect(protocol: Token<R>, target: TargetUri<S, A, P>) -> Self {
         Self::inject(ExtendedConnect::extended_connect(protocol, target))
     }
 }
@@ -390,7 +394,7 @@ impl<I, M: AsBuf, S: AsBuf, A: AsBuf, P: AsBuf, R: AsBuf, T>
 where
     T: Alternative<IndexedExtendedConnect<M, S, A, P, R>, I>,
 {
-    fn extended_connect(protocol: Protocol<R>, target: TargetUri<S, A, P>) -> Self {
+    fn extended_connect(protocol: Token<R>, target: TargetUri<S, A, P>) -> Self {
         Self::inject(IndexedExtendedConnect::extended_connect(protocol, target))
     }
 }
@@ -402,7 +406,7 @@ where
 {
     fn extended_connect_with_indexing_policy(
         method: FieldIndexing,
-        protocol: WithIndexing<Protocol<R>>,
+        protocol: WithIndexing<Token<R>>,
         target: IndexedTargetUri<S, A, P>,
     ) -> Self {
         Self::inject(

@@ -29,6 +29,28 @@ impl<D: AsBuf> Token<D> {
         Ok(Self(data))
     }
 
+    /// A token from storage already checked to contain one.
+    pub(crate) fn from_checked(data: D) -> Self {
+        debug_assert!(check_buf(data.as_buf()).is_ok());
+        Self(data)
+    }
+
+    /// A cursor over the token in its original spelling.
+    pub fn encoded(&self) -> impl Buf + '_ {
+        self.as_buf()
+    }
+
+    /// The number of bytes in [`Self::encoded`].
+    pub fn encoded_len(&self) -> usize {
+        self.encoded().remaining()
+    }
+
+    /// The original spelling as owned bytes, sharing [`Bytes`] storage.
+    pub fn to_bytes(&self) -> Bytes {
+        let mut input = self.encoded();
+        input.copy_to_bytes(input.remaining())
+    }
+
     /// Borrows the token when the cursor can yield a slice.
     /// For segmented storage, use [`AsBuf::as_buf`].
     pub fn as_bytes<'a>(&'a self) -> &'a [u8]
@@ -64,12 +86,6 @@ impl Token {
     /// A token from a constant that the tests of this package check.
     pub(crate) const fn from_checked_static(text: &'static str) -> Self {
         Self(Bytes::from_static(text.as_bytes()))
-    }
-
-    /// A token from bytes that were checked to be one.
-    pub(crate) fn from_checked(bytes: Bytes) -> Self {
-        debug_assert!(check(&bytes).is_ok());
-        Self(bytes)
     }
 }
 

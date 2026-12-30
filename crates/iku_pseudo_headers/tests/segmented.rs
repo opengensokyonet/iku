@@ -10,8 +10,8 @@ use iku_semantics::{
     field::{FieldIndexing, FieldLine, WithIndexing},
     head::{HeadTypes, IndexedHttpRequestControl, RequestHead},
     method::Method,
-    protocol::Protocol,
     status::StatusCode,
+    token::Token,
 };
 use nitori_bytes::AsBuf;
 use nitori_hetero::sum::Sum3;
@@ -59,12 +59,12 @@ fn encoded_values_support_partial_and_cross_chunk_advances() {
         fixed.to_bytes(),
         b"CONNECT",
     );
-    let protocol = Protocol::parse_value(chunks(b"Web/Draft")).unwrap();
+    let protocol = Token::parse_value(chunks(b"WebSocket")).unwrap();
     check_cursor(
         || protocol.encoded(),
         protocol.encoded_len(),
         protocol.to_bytes(),
-        b"Web/Draft",
+        b"WebSocket",
     );
     let status = StatusCode::parse_value(b"2".as_slice().chain(b"04".as_slice())).unwrap();
     check_cursor(

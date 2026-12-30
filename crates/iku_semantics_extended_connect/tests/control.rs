@@ -5,9 +5,9 @@ use iku_semantics::{
         StandardRequests,
     },
     method::Method,
-    protocol::Protocol,
     status::StatusCode,
     target::{TargetUri, TargetUriRef},
+    token::Token,
 };
 use iku_semantics_extended_connect::{ExtendedConnect, ExtendedConnectRequests};
 use iku_uri::{Authority, PathAndQuery, Scheme};
@@ -32,7 +32,7 @@ fn target() -> TargetUri {
 
 #[test]
 fn the_selected_request_form_determines_the_borrowed_view() {
-    let protocol = Protocol::from_static("websocket").unwrap();
+    let protocol = Token::from_static("websocket").unwrap();
     let request = RequestHead::<Selected> {
         control: Control::extended_connect(protocol.clone(), target()),
         fields: FieldSection::new(),
@@ -66,6 +66,14 @@ fn the_selected_request_form_determines_the_borrowed_view() {
         panic!()
     };
     assert_eq!(view, TargetUriRef::from(&target()));
+}
+
+#[test]
+fn extended_connect_compares_protocol_tokens_case_sensitively() {
+    let request = |name| -> ExtendedConnect {
+        ExtendedConnect::extended_connect(Token::from_static(name).unwrap(), target())
+    };
+    assert_ne!(request("WebSocket"), request("websocket"));
 }
 
 #[test]
@@ -178,7 +186,7 @@ mod conversion {
 
     #[test]
     fn both_heads_infer_the_plain_types_and_keep_the_request_form() {
-        let protocol = Protocol::from_static("websocket").unwrap();
+        let protocol = Token::from_static("websocket").unwrap();
         let mut request = RequestHead::<Indexed> {
             control: IndexedControl::extended_connect_with_indexing_policy(
                 FieldIndexing::Never,
@@ -243,7 +251,7 @@ mod conversion {
             Http,
             Marked<ExtendedConnect>
         ];
-        let protocol = Protocol::from_static("websocket").unwrap();
+        let protocol = Token::from_static("websocket").unwrap();
         let extended: ExtendedConnect =
             ExtendedConnect::extended_connect(protocol.clone(), target());
         let control: Long = inject(Marked {
@@ -280,7 +288,7 @@ mod conversion {
         type Last = Next<In<6>>;
 
         let mut control =
-            Long::extended_connect(Protocol::from_static("websocket").unwrap(), target());
+            Long::extended_connect(Token::from_static("websocket").unwrap(), target());
         let before = control.indexing_ref().into_owned();
         assert_eq!(
             get::<ExtendedConnectIndexing, Last, _>(&before),

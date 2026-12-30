@@ -12,8 +12,8 @@ use iku_semantics::{
     field::{FieldIndexing, WithIndexing},
     head::RequestControlError,
     method::Method,
-    protocol::Protocol,
     target::EmptyPathError,
+    token::Token,
 };
 use iku_uri::{Authority, PathAndQuery, Scheme};
 use nitori_hetero::{
@@ -39,8 +39,8 @@ where
 {
     /// The policy for the fixed CONNECT method.
     pub method_indexing: FieldIndexing,
-    /// The protocol to speak in the tunnel.
-    pub protocol: WithIndexing<Protocol<Data<ProtocolField, S>>>,
+    /// The case-sensitive protocol token for the tunnel.
+    pub protocol: WithIndexing<Token<Data<ProtocolField, S>>>,
     /// The scheme of the target URI.
     pub scheme: WithIndexing<Scheme<Data<SchemeField, S>>>,
     /// The authority pseudo-header, if present.

@@ -21,7 +21,7 @@ mod request;
 pub use request::{ExtendedConnect, RequestError};
 
 use iku_pseudo_headers::{PseudoHeader, PseudoHeaderKind, PseudoHeadersPart};
-use iku_semantics::protocol::Protocol;
+use iku_semantics::token::Token;
 use nitori_bytes::AsBuf;
 use nitori_hetero::list::List;
 
@@ -32,11 +32,12 @@ impl PseudoHeadersPart for Part {
     type Fields = List![ProtocolField];
 }
 
-/// The `:protocol` request pseudo-header.
+/// The `:protocol` request pseudo-header carries one case-sensitive [`Token`].
+/// A `/version` suffix is invalid.
 pub struct ProtocolField;
 
 impl PseudoHeader for ProtocolField {
     const NAME: &'static [u8] = b":protocol";
     const KIND: PseudoHeaderKind = PseudoHeaderKind::Request;
-    type Value<D: AsBuf> = Protocol<D>;
+    type Value<D: AsBuf> = Token<D>;
 }

@@ -37,9 +37,9 @@ use iku_semantics::{
     field::{FieldIndexing, FieldName, LowercaseFieldNameError, WithIndexing},
     head::RequestControlError,
     method::Method,
-    protocol::Protocol,
     status::StatusCode,
     target::TargetUriError,
+    token::Token,
 };
 use iku_uri::{Authority, Scheme};
 use libfuzzer_sys::fuzz_target;
@@ -134,7 +134,7 @@ fn is_token(bytes: &[u8]) -> bool {
 
 fn is_valid(name: &[u8], value: &[u8]) -> bool {
     match name {
-        b":method" => is_token(value),
+        b":method" | b":protocol" => is_token(value),
         b":scheme" => uri::is_scheme(value),
         b":authority" => uri::authority(value).is_some(),
         b":path" => value == b"*" || uri::is_path_and_query(value),
@@ -142,10 +142,6 @@ fn is_valid(name: &[u8], value: &[u8]) -> bool {
             value.len() == 3
                 && matches!(value[0], b'1'..=b'5')
                 && value.iter().all(u8::is_ascii_digit)
-        }
-        b":protocol" => {
-            let mut parts = value.splitn(2, |&b| b == b'/');
-            parts.all(is_token)
         }
         _ => unreachable!("an undefined name has no value"),
     }
@@ -207,7 +203,7 @@ fn check_value(name: &[u8], input: Bytes) {
         b":authority" => compare!(Authority),
         b":path" => compare!(Path),
         b":status" => compare!(StatusCode),
-        b":protocol" => compare!(Protocol),
+        b":protocol" => compare!(Token),
         _ => unreachable!("only defined pseudo-headers can be collected"),
     };
     match name {

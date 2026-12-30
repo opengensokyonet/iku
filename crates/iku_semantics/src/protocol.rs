@@ -1,10 +1,7 @@
-//! The protocol of an extended CONNECT request ([RFC 8441] §4, [RFC 9220]).
-//!
-//! [RFC 8441]: https://www.rfc-editor.org/rfc/rfc8441.html
-//! [RFC 9220]: https://www.rfc-editor.org/rfc/rfc9220.html
+//! Protocols in the HTTP Upgrade field (RFC 9110 §7.8).
 
 use crate::field::octets::compare;
-use crate::token::{self, TokenError};
+use crate::token::{self, Token, TokenError};
 use bytes::{Buf, Bytes};
 use core::{
     fmt,
@@ -13,10 +10,9 @@ use core::{
 use nitori_bytes::AsBuf;
 use snafu::{ResultExt, Snafu};
 
-/// The value of the `:protocol` pseudo-header field of an extended CONNECT
-/// request: an upgrade token, `protocol-name [ "/" protocol-version ]`, both
-/// tokens (RFC 8441 §4, RFC 9110 §7.8), such as `websocket` or
-/// `webtransport`.
+/// One member of the Upgrade field, `protocol-name [ "/" protocol-version ]`
+/// (RFC 9110 §7.8). Both parts are tokens. For the single, case-sensitive
+/// `:protocol` value of extended CONNECT, use [`Token`] instead.
 ///
 /// The name and version keep their original spelling. Equality and hashing
 /// ignore ASCII case in the name (RFC 9110 §7.8, §16.7). The version is
@@ -29,7 +25,7 @@ pub struct Protocol<D: AsBuf = Bytes> {
 }
 
 impl<D: AsBuf> Protocol<D> {
-    /// Checks that the remaining bytes in `data` form an upgrade token and
+    /// Checks that the remaining bytes in `data` form an Upgrade field member and
     /// keeps its storage.
     ///
     /// # Errors
@@ -172,7 +168,34 @@ impl<D: AsBuf> fmt::Debug for Protocol<D> {
     }
 }
 
-/// The bytes are not an upgrade token (RFC 9110 §7.8).
+/// A single token gives an Upgrade protocol without a version.
+impl<D: AsBuf> From<Token<D>> for Protocol<D> {
+    fn from(name: Token<D>) -> Self {
+        Self {
+            data: name.into_bytes(),
+            slash: None,
+        }
+    }
+}
+
+/// Keeps the original storage and spelling, rejecting any version suffix.
+impl<D: AsBuf> TryFrom<Protocol<D>> for Token<D> {
+    type Error = VersionedProtocolError;
+
+    fn try_from(protocol: Protocol<D>) -> Result<Self, Self::Error> {
+        if protocol.slash.is_some() {
+            return VersionedProtocolSnafu.fail();
+        }
+        Ok(Token::from_checked(protocol.data))
+    }
+}
+
+/// An Upgrade protocol with a version cannot be used as a single token.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snafu)]
+#[snafu(display("the protocol includes a version"))]
+pub struct VersionedProtocolError;
+
+/// The bytes are not an Upgrade field member (RFC 9110 §7.8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Snafu)]
 #[snafu(visibility(pub(crate)))]
 pub enum ProtocolError {

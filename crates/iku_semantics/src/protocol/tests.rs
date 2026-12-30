@@ -8,11 +8,28 @@ fn protocol(text: &'static str) -> Result<Protocol, ProtocolError> {
 
 #[test]
 fn protocol_without_a_version() {
-    // RFC 8441 §4.
     let p = protocol("websocket").unwrap();
     assert_eq!(p.name(), b"websocket");
     assert_eq!(p.version(), None);
     assert_eq!(p.as_bytes(), b"websocket");
+}
+
+#[test]
+fn only_unversioned_protocols_convert_to_tokens_without_copying() {
+    let input = *b"WebSocket";
+    let (first, last) = input.split_at(3);
+    let name = Token::new(first.chain(last)).unwrap();
+    let upgrade = Protocol::from(name);
+    assert_eq!(upgrade, protocol("websocket").unwrap());
+    let name = Token::try_from(upgrade).unwrap();
+    assert_eq!(name, Token::from_static("WebSocket").unwrap());
+    assert_ne!(name, Token::from_static("websocket").unwrap());
+    let storage = name.into_bytes();
+    assert!(core::ptr::eq(*storage.first_ref(), first));
+    assert!(core::ptr::eq(*storage.last_ref(), last));
+
+    let versioned = Protocol::new(first.chain(b"Socket/Case".as_slice())).unwrap();
+    assert_eq!(Token::try_from(versioned), Err(VersionedProtocolError));
 }
 
 #[test]

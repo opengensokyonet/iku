@@ -10,7 +10,8 @@
 //! HTTP/1.1) are checked by that version before it constructs these values.
 //!
 //! The `iku_semantics_extended_connect` package supplies the extended CONNECT
-//! request form. Its protocol token is also used for HTTP Upgrade (§7.8).
+//! request form. Its `:protocol` value is one case-sensitive [`token::Token`]
+//! ([RFC 8441] §4, [RFC 9220] §3).
 //!
 //! - [`token`]: tokens ([`token::Token`], RFC 9110 §5.6.2), which methods and
 //!   field names are made of.
@@ -22,8 +23,8 @@
 //! - [`status`]: status codes ([`status::StatusCode`]).
 //! - [`target`]: request targets ([`target::RequestTarget`]), made of the
 //!   parts of a target URI that the `iku_uri` package checks ([RFC 3986]).
-//! - [`protocol`]: the protocol of an extended CONNECT request
-//!   ([`protocol::Protocol`], [RFC 8441] §4, [RFC 9220]).
+//! - [`protocol`]: protocol names with optional versions for HTTP Upgrade
+//!   ([`protocol::Protocol`], RFC 9110 §7.8).
 //! - [`head`]: request heads ([`head::RequestHead`]) and response heads
 //!   ([`head::ResponseHead`]).
 //! - The fields that each HTTP version checks or removes:

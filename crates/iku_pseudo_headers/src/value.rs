@@ -5,8 +5,8 @@ use bytes::Buf;
 use core::error::Error;
 use iku_semantics::{
     method::{Method, MethodError},
-    protocol::{Protocol, ProtocolError},
     status::{ParseStatusCodeError, StatusCode},
+    token::{Token, TokenError},
 };
 use iku_uri::{Authority, AuthorityError, PathAndQuery, PathAndQueryError, Scheme, SchemeError};
 use nitori_bytes::AsBuf;
@@ -41,7 +41,7 @@ macro_rules! parse_value {
 }
 
 parse_value!(Method, MethodError, new);
-parse_value!(Protocol, ProtocolError, new);
+parse_value!(Token, TokenError, new);
 parse_value!(Scheme, SchemeError, new);
 parse_value!(Authority, AuthorityError, from_data);
 parse_value!(PathAndQuery, PathAndQueryError, new);
