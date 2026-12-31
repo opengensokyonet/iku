@@ -1,5 +1,9 @@
 //! Typed HTTP pseudo-header declarations and collection.
 //!
+//! **Early preview (`0.1.0-alpha.1`):** Experimental API that may change
+//! before stability. Also re-exported as `iku::pseudo_headers` from the
+//! [`iku`](https://docs.rs/iku) umbrella crate.
+//!
 //! These are the typed pseudo-header fields shared by HTTP/2 and HTTP/3, with
 //! one slot for each field in the selection.
 //!

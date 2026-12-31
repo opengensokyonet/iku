@@ -1,22 +1,35 @@
 //! Extended CONNECT request control data ([RFC 8441 §4], [RFC 9220]).
 //!
-//! This part adds a request form to the selected HTTP semantics. It contributes
-//! no response form. The HTTP version checks whether the peer enabled it.
+//! **Early preview (`0.1.0-alpha.1`):** Experimental API that may change
+//! before stability. Also re-exported as `iku::semantics_extended_connect`
+//! from the [`iku`](https://docs.rs/iku) umbrella crate when
+//! `extended-connect` or `semantics-extended-connect` is enabled.
 //!
-//! A selection of the HTTP request forms with extended CONNECT is
+//! This crate adds the Extended CONNECT request form to the selected HTTP
+//! semantics without contributing a response form. The HTTP version layer
+//! checks whether the peer negotiated support.
+//!
+//! # Key items
+//!
+//! - [`ExtendedConnect`] and [`IndexedExtendedConnect`]: plain and
+//!   indexing-policy-aware request control data with fixed `CONNECT` method,
+//!   a case-sensitive [`Token`] protocol, and a target URI.
+//! - [`ExtendedConnectIndexing`]: per-component indexing policies.
+//! - [`ExtendedConnectRequests`] and [`IndexedExtendedConnectRequests`]:
+//!   constructor traits for standalone or heterogeneous-sum request types.
+//!
+//! A selection of HTTP request forms with Extended CONNECT is
 //! `Sum![Standard, Connect, Asterisk, ExtendedConnect]` for plain requests,
 //! and `Sum![IndexedStandard, IndexedConnect, IndexedAsterisk,
 //! IndexedExtendedConnect]` for requests with compression policies, with the
-//! first three forms from
-//! [`iku_semantics::head`] and [`ExtendedConnect`] or
-//! [`IndexedExtendedConnect`] from this package. The extended form selects the
-//! storage of its protocol separately from that of the other control data.
+//! first three forms from [`iku_semantics::head`].
 //!
 //! The `:protocol` value is a single case-sensitive [`Token`]. To reuse an
 //! Upgrade [`Protocol`](iku_semantics::protocol::Protocol), call
-//! `Token::try_from(protocol)`. This fails if the protocol has a version.
+//! `Token::try_from(protocol)`; this fails if the protocol carries a version.
 //!
-//! The package does not use the standard library; it needs `alloc`.
+//! This crate builds in `no_std` environments with `alloc` and forbids
+//! `unsafe` code.
 //!
 //! [RFC 8441 §4]: https://www.rfc-editor.org/rfc/rfc8441.html#section-4
 //! [RFC 9220]: https://www.rfc-editor.org/rfc/rfc9220.html

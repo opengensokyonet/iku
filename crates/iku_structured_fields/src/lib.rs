@@ -1,5 +1,9 @@
 //! Structured field values for HTTP ([RFC 9651]), for iku.
 //!
+//! **Early preview (`0.1.0-alpha.1`):** Experimental API that may change
+//! before stability. Also re-exported as `iku::structured_fields` from the
+//! [`iku`](https://docs.rs/iku) umbrella crate.
+//!
 //! A structured field is a field whose value has one of three shapes: an
 //! item, a list or a dictionary. This package parses field lines into those
 //! shapes and serializes them back, with every value checked when it is
@@ -25,6 +29,46 @@
 //!   retain a byte range, the cursor decides whether to share or copy it.
 //! - Writing: `to_field_value` cannot fail, since the values were checked
 //!   when they were constructed.
+//!
+//! # Examples
+//!
+//! Parsing and serializing a Structured Field item:
+//!
+//! ```
+//! use iku_semantics::field::FieldValue;
+//! use iku_structured_fields::{BareItem, Item};
+//!
+//! let raw = FieldValue::from_static("?1")?;
+//! let item = Item::from_field_value(&raw)?;
+//! assert_eq!(item.bare_item(), &BareItem::Boolean(true));
+//! assert_eq!(item.to_field_value(), raw);
+//! # Ok::<(), Box<dyn core::error::Error>>(())
+//! ```
+//!
+//! Parsing, updating, and re-serializing a dictionary (such as RFC 9218
+//! `Priority`):
+//!
+//! ```
+//! use iku_semantics::field::FieldValue;
+//! use iku_structured_fields::{BareItem, Dictionary, Integer, Item, Key, ListMember};
+//!
+//! let raw = FieldValue::from_static("u=3, i")?;
+//! let mut priority = Dictionary::from_field_value(&raw)?;
+//! assert!(matches!(
+//!     priority.get("i"),
+//!     Some(ListMember::Item(item)) if *item.bare_item() == BareItem::Boolean(true)
+//! ));
+//!
+//! priority.insert(
+//!     Key::from_static("u")?,
+//!     Item::new(BareItem::Integer(Integer::new(1)?)).into(),
+//! );
+//! assert_eq!(
+//!     priority.to_field_value().expect("non-empty").as_bytes(),
+//!     b"u=1, i"
+//! );
+//! # Ok::<(), Box<dyn core::error::Error>>(())
+//! ```
 //!
 //! The package does not use the standard library; it needs `alloc`.
 //!

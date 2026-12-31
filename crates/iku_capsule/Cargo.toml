@@ -2,9 +2,12 @@
 name = "iku_capsule"
 version.workspace = true
 edition.workspace = true
-publish.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
 description = "The Capsule Protocol (RFC 9297 §3) with bounded and whole-value codecs"
+readme = "README.md"
 
 [dependencies]
 iku_semantics.workspace = true

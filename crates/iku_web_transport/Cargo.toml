@@ -2,9 +2,12 @@
 name = "iku_web_transport"
 version.workspace = true
 edition.workspace = true
-publish.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
 description = "The WebTransport capsules and application protocol negotiation fields that HTTP/2 and HTTP/3 share"
+readme = "README.md"
 
 [dependencies]
 iku_capsule.workspace = true

@@ -1,0 +1,68 @@
+[package]
+name = "iku"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+description = "Version-independent HTTP semantics, URIs, structured fields, pseudo-headers, field coding, capsules, and WebTransport primitives"
+documentation = "https://docs.rs/iku"
+readme = "README.md"
+keywords = ["http", "uri", "structured-fields", "webtransport", "no-std"]
+categories = [
+    "network-programming",
+    "web-programming::http-client",
+    "web-programming::http-server",
+    "no-std",
+]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[features]
+default = [
+    "uri",
+    "semantics",
+    "pseudo-headers",
+    "field-coding",
+    "structured-fields",
+]
+uri = ["dep:iku_uri"]
+semantics = ["uri", "dep:iku_semantics"]
+semantics-extended-connect = ["semantics", "dep:iku_semantics_extended_connect"]
+pseudo-headers = ["semantics", "dep:iku_pseudo_headers"]
+pseudo-headers-extended-connect = [
+    "pseudo-headers",
+    "semantics-extended-connect",
+    "dep:iku_pseudo_headers_extended_connect",
+]
+extended-connect = [
+    "semantics-extended-connect",
+    "pseudo-headers-extended-connect",
+]
+field-coding = ["dep:iku_field_coding"]
+structured-fields = ["semantics", "dep:iku_structured_fields"]
+capsule = ["structured-fields", "dep:iku_capsule"]
+web-transport = ["capsule", "dep:iku_web_transport"]
+full = [
+    "uri",
+    "semantics",
+    "extended-connect",
+    "pseudo-headers",
+    "field-coding",
+    "structured-fields",
+    "capsule",
+    "web-transport",
+]
+
+[dependencies]
+iku_capsule = { workspace = true, optional = true }
+iku_field_coding = { workspace = true, optional = true }
+iku_pseudo_headers = { workspace = true, optional = true }
+iku_pseudo_headers_extended_connect = { workspace = true, optional = true }
+iku_semantics = { workspace = true, optional = true }
+iku_semantics_extended_connect = { workspace = true, optional = true }
+iku_structured_fields = { workspace = true, optional = true }
+iku_uri = { workspace = true, optional = true }
+iku_web_transport = { workspace = true, optional = true }

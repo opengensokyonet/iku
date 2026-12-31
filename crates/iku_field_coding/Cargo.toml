@@ -2,9 +2,12 @@
 name = "iku_field_coding"
 version.workspace = true
 edition.workspace = true
-publish.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
 description = "Prefixed integers and Huffman coding shared by HPACK and QPACK"
+readme = "README.md"
 
 [dependencies]
 bytes.workspace = true

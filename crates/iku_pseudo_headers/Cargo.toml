@@ -2,9 +2,12 @@
 name = "iku_pseudo_headers"
 version.workspace = true
 edition.workspace = true
-publish.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
 description = "Typed pseudo-header fields shared by HTTP/2 and HTTP/3"
+readme = "README.md"
 
 [dependencies]
 iku_semantics.workspace = true

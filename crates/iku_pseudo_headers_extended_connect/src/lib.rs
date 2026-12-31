@@ -1,14 +1,30 @@
-//! The pseudo-header contributed by Extended CONNECT.
+//! The `:protocol` pseudo-header field contributed by Extended CONNECT
+//! ([RFC 8441], [RFC 9220]).
 //!
-//! This is the `:protocol` pseudo-header field of extended CONNECT
-//! ([RFC 8441], [RFC 9220]). Select its [`Part`] together with the base part
-//! of [`iku_pseudo_headers`]. With extended CONNECT enabled, the result of
-//! reading a request is a sum of the base request forms and
-//! [`ExtendedConnect`]. An absent `:protocol` delegates to the base rules.
-//! The extension contributes no response form: use
-//! [`iku_pseudo_headers::Part::response`].
+//! **Early preview (`0.1.0-alpha.1`):** Experimental API that may change
+//! before stability. Also re-exported as
+//! `iku::pseudo_headers_extended_connect` from the
+//! [`iku`](https://docs.rs/iku) umbrella crate when `extended-connect` or
+//! `pseudo-headers-extended-connect` is enabled.
 //!
-//! The package does not use the standard library; it needs `alloc`.
+//! Select this crate's [`Part`] alongside [`iku_pseudo_headers::Part`] when
+//! collecting HTTP/2 or HTTP/3 request pseudo-headers. When `:protocol` is
+//! present, request extraction produces [`ExtendedConnect`]; when absent,
+//! extraction delegates to the base HTTP request forms. Extended CONNECT
+//! defines no response pseudo-header—use [`iku_pseudo_headers::Part::response`]
+//! for responses.
+//!
+//! # Key items
+//!
+//! - [`Part`]: [`iku_pseudo_headers::PseudoHeadersPart`] declaring
+//!   [`ProtocolField`].
+//! - [`ProtocolField`]: marker for the `:protocol` request pseudo-header,
+//!   validated as a single case-sensitive [`iku_semantics::token::Token`].
+//! - [`ExtendedConnect`] and [`RequestError`]: extracted extended CONNECT
+//!   pseudo-headers and validation failures.
+//!
+//! This crate builds in `no_std` environments with `alloc` and forbids
+//! `unsafe` code.
 //!
 //! [RFC 8441]: https://www.rfc-editor.org/rfc/rfc8441.html
 //! [RFC 9220]: https://www.rfc-editor.org/rfc/rfc9220.html

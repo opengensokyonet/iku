@@ -9,10 +9,10 @@
 #   clippy --all-features
 #                   workspace, all targets, -D warnings
 #   test            workspace --all-targets, default and --all-features
-#   doctest         workspace --doc, default features
-#   doc             cargo doc --workspace --no-deps with RUSTDOCFLAGS="-D warnings"
+#   doctest         workspace --doc, default and --all-features
+#   doc             cargo doc --workspace --all-features --no-deps with RUSTDOCFLAGS="-D warnings"
 #   no_std          for each package whose src/lib.rs declares no_std (scripts/no_std_packages.py):
-#                   cargo build on x86_64-unknown-none
+#                   cargo build on x86_64-unknown-none, plus iku --no-default-features and --all-features
 #
 # Environment (read by cargo, not set here): CARGO_NET_OFFLINE, CARGO_BUILD_JOBS,
 # RUST_TEST_THREADS, CARGO_TARGET_DIR, RUSTFLAGS.
@@ -61,10 +61,13 @@ run "clippy --all-features" cargo clippy --locked --workspace --all-targets --al
 run "test" cargo test --locked --workspace --all-targets
 run "test --all-features" cargo test --locked --workspace --all-targets --all-features
 run "doctest" cargo test --locked --workspace --doc
-run "doc" env RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps
+run "doctest --all-features" cargo test --locked --workspace --doc --all-features
+run "doc" env RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --all-features --no-deps
 for package in $no_std_packages; do
   run "no_std: $package" cargo build --locked -p "$package" --target x86_64-unknown-none
 done
+run "no_std: iku --no-default-features" cargo build --locked -p iku --target x86_64-unknown-none --no-default-features
+run "no_std: iku --all-features" cargo build --locked -p iku --target x86_64-unknown-none --all-features
 
 echo
 if [ "${#failed[@]}" -ne 0 ]; then

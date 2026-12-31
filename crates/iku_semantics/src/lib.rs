@@ -1,6 +1,10 @@
 //! The value types of HTTP semantics ([RFC 9110]) that HTTP/1.1, HTTP/2 and
 //! HTTP/3 share, for iku.
 //!
+//! **Early preview (`0.1.0-alpha.1`):** Experimental API that may change
+//! before stability. Also re-exported as `iku::semantics` from the
+//! [`iku`](https://docs.rs/iku) umbrella crate.
+//!
 //! The package models the head of a message: its control data and its header
 //! or trailer section. Content is not here: each HTTP version carries content
 //! as a byte stream of its own. Every value is checked when it is constructed,
@@ -124,6 +128,42 @@
 //! reading the original fields, the head must still expose the same control
 //! data, the same field lines in the same order, the same indexing policies
 //! and the same typed read results.
+//!
+//! # Example
+//!
+//! ```
+//! use iku_semantics::{
+//!     content_length::{ContentLength, ContentLengthKey},
+//!     field::{
+//!         FieldIndexing, FieldLine, FieldName, FieldSection, FieldValue, ReadField, SetField,
+//!     },
+//!     host::{HostField, HostKey},
+//! };
+//!
+//! let mut fields: FieldSection = FieldSection::new();
+//! fields.append(FieldLine::with_default_indexing(
+//!     FieldName::HOST,
+//!     FieldValue::from_static("example.org")?,
+//! ));
+//! fields.append(FieldLine::with_default_indexing(
+//!     FieldName::CONTENT_LENGTH,
+//!     FieldValue::from_static("42, 42")?,
+//! ));
+//! assert_eq!(
+//!     fields.read_field(ContentLengthKey)?,
+//!     Some(ContentLength::new(42))
+//! );
+//! assert!(matches!(
+//!     fields.read_field(HostKey)?,
+//!     Some(HostField::Authority(_))
+//! ));
+//! assert_eq!(
+//!     FieldIndexing::default_for(&FieldName::AUTHORIZATION),
+//!     FieldIndexing::Never
+//! );
+//! let Ok(()) = fields.set_field(ContentLengthKey, ContentLength::new(42));
+//! # Ok::<(), Box<dyn core::error::Error>>(())
+//! ```
 //!
 //! The package does not use the standard library; it needs `alloc`.
 //!

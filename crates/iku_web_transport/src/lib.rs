@@ -1,5 +1,11 @@
 //! The parts of WebTransport that do not depend on the HTTP version, for iku.
 //!
+//! **Early preview (`0.1.0-alpha.1`):** Experimental API that may change
+//! before stability. Requires nightly Rust (`impl_trait_in_assoc_type` and
+//! `const_precise_live_drops`). Also re-exported as `iku::web_transport`
+//! from the [`iku`](https://docs.rs/iku) umbrella crate when the
+//! `web-transport` feature is enabled.
+//!
 //! WebTransport over HTTP/3 ([draft-ietf-webtrans-http3-17]) and over HTTP/2
 //! ([draft-ietf-webtrans-http2-16]) share two things that live on the
 //! request that opens the session: capsules on its data stream, and the

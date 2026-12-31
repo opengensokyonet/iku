@@ -1,5 +1,10 @@
 //! The Capsule Protocol ([RFC 9297] §3), for iku.
 //!
+//! **Early preview (`0.1.0-alpha.1`):** Experimental API that may change
+//! before stability. Requires nightly Rust (`impl_trait_in_assoc_type`).
+//! Also re-exported as `iku::capsule` from the [`iku`](https://docs.rs/iku)
+//! umbrella crate when the `capsule` feature is enabled.
+//!
 //! A capsule is a type, a length and a value, carried on the data stream of
 //! an HTTP request that upgrades or uses extended CONNECT: the content of the
 //! DATA frames in HTTP/2 and HTTP/3, and the bytes after the upgrade in
