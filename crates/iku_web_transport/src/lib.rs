@@ -1,8 +1,8 @@
 //! The parts of WebTransport that do not depend on the HTTP version, for iku.
 //!
 //! **Early preview (`0.1.0-alpha.1`):** Experimental API that may change
-//! before stability. Requires nightly Rust (`impl_trait_in_assoc_type` and
-//! `const_precise_live_drops`). Also re-exported as `iku::web_transport`
+//! before stability. Requires nightly Rust (`impl_trait_in_assoc_type`).
+//! Also re-exported as `iku::web_transport`
 //! from the [`iku`](https://docs.rs/iku) umbrella crate when the
 //! `web-transport` feature is enabled.
 //!
@@ -34,6 +34,10 @@
 //!   the flow control capsules (HTTP/3 §5.6): one integer each. They are
 //!   payloads of [`iku_capsule::Capsule`], which checks that the integer takes
 //!   up the whole value.
+//!
+//! All six values implement [`nitori_io::KnownLen`] and [`nitori_codec::EncodeOn`]
+//! for the payload alone. To write a complete capsule, use
+//! [`iku_capsule::Capsule::new`] with the corresponding type.
 //!
 //! For other types, decode an [`iku_capsule::Capsule`] with a bounded
 //! [`iku_capsule::CapsulePayload`]. The session can interpret the value or
@@ -138,9 +142,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
-// CloseSessionHeader::capsule_header moves the complete header, including
-// non-Copy metadata, out of a checked header in const contexts.
-#![feature(const_precise_live_drops)]
 #![feature(impl_trait_in_assoc_type)]
 
 extern crate alloc;

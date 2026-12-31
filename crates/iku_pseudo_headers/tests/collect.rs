@@ -13,14 +13,13 @@ use iku_semantics::{
 };
 use iku_uri::{AuthorityError, InvalidPortCharacterError, PathAndQueryError, Scheme, SchemeError};
 use nitori_bytes::AsBuf;
-use nitori_hetero::{list::List, sum};
+use nitori_hetero::{ErrorSum, list::List, sum};
 
 type HttpFields = <Part as PseudoHeadersPart>::Fields;
 
 #[test]
 fn request_slots_preserve_spelling_and_indexing() {
-    let mut collector =
-        PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request).unwrap();
+    let mut collector = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request);
     assert!(collector.get::<PathField, _>().is_none());
     collector
         .read_field(
@@ -63,8 +62,7 @@ fn request_slots_preserve_spelling_and_indexing() {
 
 #[test]
 fn rejects_wrong_direction_and_duplicate_without_replacing_a_value() {
-    let mut collector =
-        PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Response).unwrap();
+    let mut collector = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Response);
     let wrong_kind = collector
         .read_field(4, b":method", Bytes::new(), FieldIndexing::Never)
         .unwrap_err();
@@ -141,8 +139,7 @@ fn reject(
 #[test]
 fn status_rejections_distinguish_syntax_from_range_and_allow_retry() {
     for input in [b"20".as_slice(), b"600"] {
-        let mut fields =
-            PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Response).unwrap();
+        let mut fields = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Response);
         let error = reject(&mut fields, b":status", input);
         let status = sum::get::<ParseStatusCodeError, _, _>(error.as_sum()).unwrap();
         assert_eq!(error.to_string(), status.to_string());
@@ -176,8 +173,7 @@ fn status_rejections_distinguish_syntax_from_range_and_allow_retry() {
 #[test]
 fn method_rejections_preserve_the_token_error_and_allow_retry() {
     for input in [b"".as_slice(), b"bad method"] {
-        let mut fields =
-            PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request).unwrap();
+        let mut fields = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request);
         let error = reject(&mut fields, b":method", input);
         let method = sum::get::<MethodError, _, _>(error.as_sum()).unwrap();
         assert!(sum::get::<SchemeError, _, _>(error.as_sum()).is_none());
@@ -212,8 +208,7 @@ fn method_rejections_preserve_the_token_error_and_allow_retry() {
 #[test]
 fn authority_rejections_distinguish_port_errors_and_allow_retry() {
     for input in [b"a:x".as_slice(), b"a:65536"] {
-        let mut fields =
-            PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request).unwrap();
+        let mut fields = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request);
         let error = reject(&mut fields, b":authority", input);
         let authority = sum::get::<AuthorityError, _, _>(error.as_sum()).unwrap();
         assert_eq!(error.to_string(), authority.to_string());
@@ -255,7 +250,7 @@ fn authority_rejections_distinguish_port_errors_and_allow_retry() {
 
 #[test]
 fn invalid_path_leaves_its_slot_empty() {
-    let mut fields = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request).unwrap();
+    let mut fields = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request);
     let error = reject(&mut fields, b":path", b"not/a/path");
     assert_eq!(
         sum::get::<PathAndQueryError, _, _>(error.as_sum()),
@@ -279,8 +274,7 @@ fn selects_borrowed_and_owned_storage_by_marker() {
     let input = b"mIxEd".to_vec();
     let mut collector = PseudoHeaderCollector::<List![MethodField, SchemeField], Mixed<'_>>::new(
         PseudoHeaderKind::Request,
-    )
-    .unwrap();
+    );
     collector
         .read_field(0, b":method", input.as_slice(), FieldIndexing::NoInsert)
         .unwrap();
@@ -299,8 +293,6 @@ fn selects_borrowed_and_owned_storage_by_marker() {
 }
 
 struct First;
-struct Repeated;
-struct Other;
 
 impl PseudoHeader for First {
     const NAME: &'static [u8] = b":test";
@@ -308,38 +300,9 @@ impl PseudoHeader for First {
     type Value<D: AsBuf> = ();
 }
 
-impl PseudoHeader for Repeated {
-    const NAME: &'static [u8] = b":test";
-    const KIND: PseudoHeaderKind = PseudoHeaderKind::Response;
-    type Value<D: AsBuf> = ();
-}
-
-impl PseudoHeader for Other {
-    const NAME: &'static [u8] = b":other";
-    const KIND: PseudoHeaderKind = PseudoHeaderKind::Request;
-    type Value<D: AsBuf> = ();
-}
-
 #[test]
-fn duplicate_composed_names_are_rejected_without_parsing_bounds() {
-    use nitori_hetero::list::Concat;
-
-    type Tail = List![
-        MethodField,
-        SchemeField,
-        AuthorityField,
-        PathField,
-        StatusField,
-        Other,
-        Repeated
-    ];
-    type Fields = <List![First] as Concat<Tail>>::Output;
-    let error = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Request)
-        .err()
-        .unwrap();
-    assert_eq!(error.name, b":test");
-
-    let one = PseudoHeaderCollector::<List![First]>::new(PseudoHeaderKind::Request).unwrap();
+fn a_marker_without_a_parser_can_be_inspected() {
+    let one = PseudoHeaderCollector::<List![First]>::new(PseudoHeaderKind::Request);
     assert!(one.get::<First, _>().is_none());
 }
 
@@ -400,8 +363,7 @@ fn custom_parser_can_reject_then_keep_the_next_value_in_place() {
         }
     }
 
-    let mut fields =
-        PseudoHeaderCollector::<List![TagField]>::new(PseudoHeaderKind::Request).unwrap();
+    let mut fields = PseudoHeaderCollector::<List![TagField]>::new(PseudoHeaderKind::Request);
     let error = fields
         .read_field(0, b":tag", Bytes::new(), FieldIndexing::Allow)
         .unwrap_err();
@@ -457,7 +419,7 @@ fn markers_with_the_same_value_type_keep_distinct_slots_and_error_positions() {
         AnotherMethod,
         LastMethod
     ];
-    let mut fields = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Request).unwrap();
+    let mut fields = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Request);
     let error = fields
         .read_field(0, b":last", Bytes::new(), FieldIndexing::Allow)
         .unwrap_err();
@@ -469,6 +431,10 @@ fn markers_with_the_same_value_type_keep_distinct_slots_and_error_positions() {
     else {
         panic!("expected the error in the final slot");
     };
+    let active = source.as_sum().as_error();
+    assert!(active.is::<MethodError>());
+    assert_eq!(source.to_string(), active.to_string());
+    assert!(source.source().unwrap().is::<TokenError>());
     assert!(matches!(
         source.into_sum(),
         sum::Sum1::Next(sum::Sum7::V6(_))
@@ -498,7 +464,7 @@ fn markers_with_the_same_value_type_keep_distinct_slots_and_error_positions() {
 #[test]
 fn rejects_unknown_pseudo_header_names() {
     // RFC 9113 §8.3, RFC 9114 §4.3: undefined pseudo-headers make the message malformed.
-    let mut request = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request).unwrap();
+    let mut request = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request);
     request
         .read_field(
             0,
@@ -532,8 +498,7 @@ fn rejects_unknown_pseudo_header_names() {
     }
     assert_eq!(request.get::<MethodField, _>().unwrap().value, Method::GET);
 
-    let mut response =
-        PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Response).unwrap();
+    let mut response = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Response);
     let error = response
         .read_field(
             0,
@@ -555,7 +520,7 @@ fn rejects_unknown_pseudo_header_names() {
 #[test]
 fn rejects_uppercase_pseudo_header_names() {
     // RFC 9113 §8.2.1, §8.3; RFC 9114 §4.2, §4.3: pseudo-header names must be lowercase.
-    let mut request = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request).unwrap();
+    let mut request = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request);
     for (line, (name, value)) in [
         (b":METHOD".as_slice(), b"GET".as_slice()),
         (b":Scheme", b"https"),
@@ -588,8 +553,7 @@ fn rejects_uppercase_pseudo_header_names() {
         .unwrap();
     assert_eq!(request.get::<MethodField, _>().unwrap().value, Method::GET);
 
-    let mut response =
-        PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Response).unwrap();
+    let mut response = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Response);
     for (line, name) in [(0, b":STATUS".as_slice()), (1, b":Status")] {
         let error = response
             .read_field(line, name, Bytes::from_static(b"200"), FieldIndexing::Allow)
@@ -617,7 +581,7 @@ fn rejects_uppercase_pseudo_header_names() {
 fn rejects_status_in_requests_and_other_request_pseudo_headers_in_responses() {
     // RFC 9113 §8.3, RFC 9114 §4.3: response pseudo-headers are forbidden in
     // requests, and request pseudo-headers are forbidden in responses.
-    let mut request = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request).unwrap();
+    let mut request = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request);
     let error = request
         .read_field(
             2,
@@ -638,8 +602,7 @@ fn rejects_status_in_requests_and_other_request_pseudo_headers_in_responses() {
     ));
     assert!(request.get::<StatusField, _>().is_none());
 
-    let mut response =
-        PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Response).unwrap();
+    let mut response = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Response);
     for (line, (name, value)) in [
         (b":scheme".as_slice(), b"https".as_slice()),
         (b":authority", b"example.com"),

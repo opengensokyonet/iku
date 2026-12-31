@@ -116,7 +116,7 @@ use iku::semantics::{
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     type Fields = <Part as PseudoHeadersPart>::Fields;
-    let mut collector = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Request)?;
+    let mut collector = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Request);
     for (line, (name, value, indexing)) in [
         (b":method".as_slice(), b"POST".as_slice(), FieldIndexing::Allow),
         (b":scheme", b"https", FieldIndexing::Allow),

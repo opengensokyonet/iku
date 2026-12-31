@@ -67,7 +67,7 @@ fn mixed_storage_requests_compare_and_format_by_their_fields() {
         path: Option<&'a [u8]>,
         method_indexing: FieldIndexing,
     ) -> RequestPseudoHeaders<Mixed<'a>> {
-        let mut fields = Collector::new(PseudoHeaderKind::Request).unwrap();
+        let mut fields = Collector::new(PseudoHeaderKind::Request);
         fields
             .read_field(0, b":method", method, method_indexing)
             .unwrap();
@@ -113,7 +113,7 @@ fn mixed_storage_requests_compare_and_format_by_their_fields() {
 fn borrowed_and_owned_values_survive_the_whole_head_conversion() {
     let method = String::from("Patch");
     let host = String::from("Host.example:443");
-    let mut fields = Collector::new(PseudoHeaderKind::Request).unwrap();
+    let mut fields = Collector::new(PseudoHeaderKind::Request);
     fields
         .read_field(0, b":method", method.as_bytes(), Never)
         .unwrap();
@@ -177,7 +177,7 @@ fn borrowed_and_owned_values_survive_the_whole_head_conversion() {
 fn fixed_methods_share_the_method_type_of_the_whole_sum() {
     let host = String::from("example.org:443");
     for connect in [true, false] {
-        let mut fields = Collector::new(PseudoHeaderKind::Request).unwrap();
+        let mut fields = Collector::new(PseudoHeaderKind::Request);
         let method = if connect { "CONNECT" } else { "OPTIONS" };
         fields
             .read_field(0, b":method", method.as_bytes(), NoInsert)

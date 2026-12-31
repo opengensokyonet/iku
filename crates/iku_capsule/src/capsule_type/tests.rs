@@ -90,6 +90,8 @@ fn new_takes_the_shortest_widths() {
     ];
     for (value, width) in cases {
         let header = CapsuleHeader::new(CapsuleType::new(var_int(value)), var_int(value));
+        let bytes: u128 = header.known_len();
+        assert_eq!(bytes, 2 * width.encoded_len() as u128, "{value}");
         assert_eq!(header.capsule_type_field().width(), width, "{value}");
         assert_eq!(header.length_field().width(), width, "{value}");
     }

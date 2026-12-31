@@ -10,7 +10,9 @@
 //! # Collecting a section
 //!
 //! Select a flat list of pseudo-header markers for a
-//! [`PseudoHeaderCollector`]. The base [`Part`] declares the HTTP fields; the
+//! [`PseudoHeaderCollector`]. [`PseudoHeaderCollector::new`] returns the
+//! collector directly. Duplicate declarations fail at compile time.
+//! The base [`Part`] declares the HTTP fields; the
 //! part for extended CONNECT, in the `iku_pseudo_headers_extended_connect`
 //! package, contributes only `:protocol`. Each occupied slot holds a checked
 //! value and its indexing policy, and the collector checks the name,
@@ -90,8 +92,8 @@ mod request;
 mod value;
 
 pub use collector::{
-    DuplicatePseudoHeaderNameError, PseudoHeaderCollector, PseudoHeaderList,
-    PseudoHeaderValueError, ReadPseudoHeaderError, ReadPseudoHeaderList, StorageFor, Uniform,
+    PseudoHeaderCollector, PseudoHeaderList, PseudoHeaderValueError, ReadPseudoHeaderError,
+    ReadPseudoHeaderList, StorageFor, Uniform,
 };
 pub use control::IntoRequestControlError;
 pub use path::Path;

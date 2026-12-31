@@ -32,12 +32,19 @@ iku_semantics_extended_connect = { path = "crates/iku_semantics_extended_connect
 iku_structured_fields = { path = "crates/iku_structured_fields", version = "0.1.0-alpha.1" }
 iku_uri = { path = "crates/iku_uri", version = "0.1.0-alpha.1" }
 iku_web_transport = { path = "crates/iku_web_transport", version = "0.1.0-alpha.1" }
-nitori_bytes = { version = "0.1.0-alpha.2", default-features = false }
-nitori_call = { version = "0.1.0-alpha.2", default-features = false }
-nitori_codec = { version = "0.1.0-alpha.2", default-features = false }
-nitori_hetero = { version = "0.1.0-alpha.2", default-features = false }
-nitori_io = { version = "0.1.0-alpha.2", default-features = false }
-nitori_iter = { version = "0.1.0-alpha.2", default-features = false }
-nitori_tlv = "0.1.0-alpha.2"
+nitori_bytes = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "1df361d3def83048ba855d8d5360cca9345ac753", default-features = false }
+nitori_call = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "1df361d3def83048ba855d8d5360cca9345ac753", default-features = false }
+nitori_codec = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "1df361d3def83048ba855d8d5360cca9345ac753", default-features = false }
+nitori_hetero = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "1df361d3def83048ba855d8d5360cca9345ac753", default-features = false }
+nitori_io = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "1df361d3def83048ba855d8d5360cca9345ac753", default-features = false }
+nitori_iter = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "1df361d3def83048ba855d8d5360cca9345ac753", default-features = false }
+nitori_tlv = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "1df361d3def83048ba855d8d5360cca9345ac753" }
 sakuya_var_int = "0.1.0-alpha.1"
 snafu = { package = "nitori_snafu", version = "0.1.0-alpha.2", default-features = false, features = ["rust_1_81"] }
+
+# Keep the traits used by sakuya_var_int and iku on the same source.
+[patch.crates-io]
+nitori_call = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "1df361d3def83048ba855d8d5360cca9345ac753" }
+nitori_codec = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "1df361d3def83048ba855d8d5360cca9345ac753" }
+nitori_io = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "1df361d3def83048ba855d8d5360cca9345ac753" }
+nitori_tlv = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "1df361d3def83048ba855d8d5360cca9345ac753" }

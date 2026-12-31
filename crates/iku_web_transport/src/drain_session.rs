@@ -2,7 +2,11 @@
 //! HTTP/2 draft uses the same capsule, §6.13).
 
 use crate::capsule_type::WebTransportCapsuleType;
+use core::future::{Ready, ready};
 use iku_capsule::{CapsuleHeader, CapsuleType};
+use nitori_call::{DirectAccess, IntoReceiverAccess, ReceiverAccess};
+use nitori_codec::EncodeOn;
+use nitori_io::{Combine, KnownLen, Write};
 use sakuya_var_int::VarInt;
 use snafu::Snafu;
 
@@ -12,6 +16,8 @@ use snafu::Snafu;
 /// The capsule has no value, so there is nothing to read or write after its
 /// header: it is read as a [`CapsuleHeader`] that [`DrainSession::from_header`]
 /// accepts, and written as the header of [`DrainSession::header`] alone.
+/// As a payload of [`iku_capsule::Capsule`], [`KnownLen`] returns zero and
+/// [`EncodeOn`] returns the identity report without touching the sink.
 /// After sending or receiving it an endpoint may go on using the session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct DrainSession;
@@ -48,6 +54,35 @@ impl DrainSession {
             });
         }
         Ok(Self)
+    }
+}
+
+impl KnownLen for DrainSession {
+    type Length = usize;
+
+    fn known_len(&self) -> usize {
+        0
+    }
+}
+
+impl IntoReceiverAccess for DrainSession {
+    type Access = DirectAccess<Self>;
+
+    fn into_receiver_access(self) -> Self::Access {
+        DirectAccess(self)
+    }
+}
+
+impl<'x, S> EncodeOn<&'x mut S> for DrainSession
+where
+    S: ReceiverAccess<Family: Write<(), Report: Combine>>,
+{
+    type Output = <S::Family as Write<()>>::Report;
+    type Error = !;
+    type EncodingOn = Ready<Result<Self::Output, Self::Error>>;
+
+    fn encode_on(self, _: &'x mut S) -> Self::EncodingOn {
+        ready(Ok(Self::Output::default()))
     }
 }
 

@@ -35,6 +35,28 @@ fn own_header_is_accepted_and_survives_the_wire() {
 }
 
 #[test]
+fn empty_payload_fits_a_full_sink_and_leaves_the_next_header_alone() {
+    use iku_capsule::Capsule;
+
+    assert_eq!(DrainSession.known_len(), 0usize);
+    let mut full: &mut [u8] = &mut [];
+    full.sync_encode_unpin(DrainSession.into_receiver_access())
+        .unwrap();
+
+    let kind = WebTransportCapsuleType::DrainSession.capsule_type();
+    let capsule = Capsule::new(kind, DrainSession).unwrap();
+    assert_eq!(capsule.header, DrainSession::header());
+    let mut wire = Vec::new();
+    wire.sync_encode_unpin(capsule).unwrap();
+    assert_eq!(wire, [0x80, 0, 0x78, 0xae, 0]);
+    wire.extend_from_slice(&[0, 0]);
+    let mut input = wire.as_slice();
+    let header = input.sync_decode_unpin::<CapsuleHeader>().unwrap();
+    assert_eq!(DrainSession::from_header(header), Ok(DrainSession));
+    assert_eq!(input, [0, 0]);
+}
+
+#[test]
 fn header_with_other_widths_is_accepted() {
     let wide = CapsuleHeader::with_widths(
         VarIntField::new(

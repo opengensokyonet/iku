@@ -10,8 +10,9 @@ use core::{
 use iku_semantics::field::{FieldIndexing, WithIndexing};
 use nitori_bytes::AsBuf;
 use nitori_hetero::{
+    ErrorSum,
     list::{self, FullList, List, Lookup},
-    sum::{self, FullSum, Sum, for_sum_shapes},
+    sum::{self, FullSum, Sum},
 };
 use snafu::{IntoError, Snafu};
 
@@ -79,7 +80,7 @@ impl<F: PseudoHeader, D: AsBuf> Slot<F, D> {
     where
         D: From<V>,
         F::Value<D>: ParsePseudoHeaderValue<D, Error = E>,
-        Errors: ValueErrorSum + Debug + 'static,
+        Errors: ErrorSum + Debug + 'static,
     {
         let line = field.line;
         let name = F::NAME;
@@ -124,7 +125,7 @@ pub trait PseudoHeaderList<S>: List {
 /// converted for each field.
 pub trait ReadPseudoHeaderList<S, V>: PseudoHeaderList<S> {
     /// The value errors in field list order, as a flat sum.
-    type ValueErrors: Sum + ValueErrorSum + Debug + 'static;
+    type ValueErrors: Sum + ErrorSum + Debug + 'static;
 
     #[doc(hidden)]
     fn read(
@@ -147,18 +148,41 @@ pub struct PseudoHeaderCollector<F: PseudoHeaderList<S>, S = Uniform<Bytes>> {
 impl<F: PseudoHeaderList<S>, S> PseudoHeaderCollector<F, S> {
     /// Creates empty slots for the given message direction.
     ///
-    /// # Errors
+    /// The list must have distinct wire names, even across message directions
+    /// and list segments. A conflict fails compilation without requiring a
+    /// value parser. Repetition in a received section is still reported by
+    /// [`Self::read_field`] as [`ReadPseudoHeaderError::Duplicate`].
     ///
-    /// Returns the repeated name if two markers claim the same wire name.
-    pub fn new(kind: PseudoHeaderKind) -> Result<Self, DuplicatePseudoHeaderNameError> {
-        if let Some(name) = const { F::NAMES.duplicate() } {
-            return Err(DuplicatePseudoHeaderNameError { name });
-        }
-        Ok(Self {
+    /// ```compile_fail,E0080
+    /// use iku_pseudo_headers::{
+    ///     MethodField, Part, PseudoHeader, PseudoHeaderCollector,
+    ///     PseudoHeaderKind, PseudoHeadersPart,
+    /// };
+    /// use nitori_bytes::AsBuf;
+    /// use nitori_hetero::{List, list::Concat};
+    ///
+    /// struct Extension<const N: u8>;
+    /// impl<const N: u8> PseudoHeader for Extension<N> {
+    ///     const NAME: &'static [u8] = match N {
+    ///         1 => b":first",
+    ///         2 => b":second",
+    ///         _ => MethodField::NAME,
+    ///     };
+    ///     const KIND: PseudoHeaderKind = PseudoHeaderKind::Response;
+    ///     type Value<D: AsBuf> = ();
+    /// }
+    /// type Base = <Part as PseudoHeadersPart>::Fields;
+    /// type Extra = List![Extension<1>, Extension<2>, Extension<3>];
+    /// type Fields = <Base as Concat<Extra>>::Output;
+    /// let _ = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Request);
+    /// ```
+    pub fn new(kind: PseudoHeaderKind) -> Self {
+        const { assert!(F::NAMES.is_unique(), "duplicate pseudo-header name") };
+        Self {
             slots: F::empty(),
             kind,
             storage: PhantomData,
-        })
+        }
     }
 
     /// Borrows the field's value and indexing policy if present.
@@ -216,14 +240,6 @@ impl<F: PseudoHeaderList<S>, S> PseudoHeaderCollector<F, S> {
             self.kind,
         )
     }
-}
-
-/// Several pseudo-header markers claim the same wire name.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Snafu)]
-#[snafu(display("pseudo-header name {name:?} is declared more than once"))]
-pub struct DuplicatePseudoHeaderNameError {
-    /// The repeated wire name.
-    pub name: &'static [u8],
 }
 
 /// A field line could not be added to a pseudo-header collector.
@@ -305,6 +321,9 @@ impl<E> ReadPseudoHeaderError<E> {
 }
 
 /// The value parser error at the active alternative of a typed sum.
+///
+/// [`ErrorSum::as_error`] on [`Self::as_sum`] borrows the active parser error.
+/// Display and [`Error::source`] delegate to that error, so a leaf has no source.
 #[derive(Debug)]
 pub struct PseudoHeaderValueError<E>(E);
 
@@ -320,47 +339,15 @@ impl<E> PseudoHeaderValueError<E> {
     }
 }
 
-/// The source error of a typed sum, used for the standard error chain.
-#[doc(hidden)]
-pub trait ValueErrorSum {
-    fn active_error(&self) -> &(dyn Error + 'static);
-}
-
-macro_rules! value_error_sum {
-    (empty $sum:path) => {
-        impl ValueErrorSum for $sum {
-            fn active_error(&self) -> &(dyn Error + 'static) {
-                match *self {}
-            }
-        }
-    };
-    (segment $krate:ident::sum::$sum:ident; $R:ident $next:ident;
-        $(($E:ident $error:ident $variant:ident))+
-    ) => {
-        impl<$($E: Error + 'static,)+ $R: FullSum + ValueErrorSum> ValueErrorSum
-            for $krate::sum::$sum<$($E,)+ $R>
-        {
-            fn active_error(&self) -> &(dyn Error + 'static) {
-                match self {
-                    $(Self::$variant($error) => $error,)+
-                    Self::$next(tail) => tail.active_error(),
-                }
-            }
-        }
-    };
-}
-
-for_sum_shapes!(value_error_sum);
-
-impl<E: ValueErrorSum> Display for PseudoHeaderValueError<E> {
+impl<E: ErrorSum> Display for PseudoHeaderValueError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        Display::fmt(self.0.active_error(), f)
+        Display::fmt(self.0.as_error(), f)
     }
 }
 
-impl<E: ValueErrorSum + Debug> Error for PseudoHeaderValueError<E> {
+impl<E: ErrorSum + Debug> Error for PseudoHeaderValueError<E> {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
-        self.0.active_error().source()
+        self.0.as_error().source()
     }
 }
 
@@ -369,19 +356,26 @@ impl<E: ValueErrorSum + Debug> Error for PseudoHeaderValueError<E> {
 pub struct Names(Option<(&'static [u8], &'static Names)>);
 
 impl Names {
-    const fn duplicate(&self) -> Option<&'static [u8]> {
+    const fn contains(&self, name: &[u8]) -> bool {
         let mut names = self;
-        while let Some((name, rest)) = names.0 {
-            let mut later = rest;
-            while let Some((other, tail)) = later.0 {
-                if same_name(name, other) {
-                    return Some(name);
-                }
-                later = tail;
+        while let Some((other, rest)) = names.0 {
+            if same_name(name, other) {
+                return true;
             }
             names = rest;
         }
-        None
+        false
+    }
+
+    const fn is_unique(&self) -> bool {
+        let mut names = self;
+        while let Some((name, rest)) = names.0 {
+            if rest.contains(name) {
+                return false;
+            }
+            names = rest;
+        }
+        true
     }
 }
 
@@ -402,7 +396,11 @@ const fn same_name(left: &[u8], right: &[u8]) -> bool {
 macro_rules! names {
     ($tail:expr;) => { $tail };
     ($tail:expr; $name:expr, $($rest:expr,)*) => {
-        const { &Names(Some(($name, names!($tail; $($rest,)*)))) }
+        const {
+            let rest = names!($tail; $($rest,)*);
+            assert!(!rest.contains($name), "duplicate pseudo-header name");
+            &Names(Some(($name, rest)))
+        }
     };
 }
 

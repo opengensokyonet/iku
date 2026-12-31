@@ -14,6 +14,12 @@
 //! defines no response pseudo-header—use [`iku_pseudo_headers::Part::response`]
 //! for responses.
 //!
+//! Include [`ProtocolField`] only once. [`iku_pseudo_headers::PseudoHeaderCollector::new`]
+//! returns the collector directly and rejects conflicting names at compile time.
+//! For invalid `:protocol` values, [`nitori_hetero::ErrorSum::as_error`] on
+//! [`iku_pseudo_headers::PseudoHeaderValueError::as_sum`] exposes the active
+//! [`iku_semantics::token::TokenError`].
+//!
 //! # Key items
 //!
 //! - [`Part`]: [`iku_pseudo_headers::PseudoHeadersPart`] declaring

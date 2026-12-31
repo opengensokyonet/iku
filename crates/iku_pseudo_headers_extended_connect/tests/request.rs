@@ -23,7 +23,7 @@ const PATH: Field<'static> = (":path", "/chat?room=1", Never);
 const PROTOCOL: Field<'static> = (":protocol", "WebSocket", Never);
 
 fn collect(fields: &[Field<'static>]) -> PseudoHeaderCollector<Fields> {
-    let mut collector = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Request).unwrap();
+    let mut collector = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Request);
     for (line, &(name, value, indexing)) in fields.iter().enumerate() {
         collector
             .read_field(
@@ -184,7 +184,7 @@ fn extended_connect_can_borrow_values_without_authority() {
     let protocol_text = String::from("WebSocket");
     let path_text = String::from("/chat?room=1");
     let mut collector =
-        PseudoHeaderCollector::<Fields, Uniform<&[u8]>>::new(PseudoHeaderKind::Request).unwrap();
+        PseudoHeaderCollector::<Fields, Uniform<&[u8]>>::new(PseudoHeaderKind::Request);
     for (line, (name, value)) in [
         (b":protocol".as_slice(), protocol_text.as_bytes()),
         (b":method".as_slice(), b"CONNECT".as_slice()),

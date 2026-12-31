@@ -17,7 +17,7 @@ iku_semantics = "0.1.0-alpha.1"
 
 ## Quick start
 
-**Runnable example**:
+`PseudoHeaderCollector::new` returns the collector directly. Two markers with the same wire name fail compilation. A duplicate received on the wire still produces `ReadPseudoHeaderError::Duplicate`. For an invalid value, `PseudoHeaderValueError::as_sum` keeps the typed parser errors in field order. Use `nitori_hetero::ErrorSum::as_error` to borrow the active error.
 
 ```rust
 use bytes::Bytes;
@@ -28,7 +28,7 @@ use iku_semantics::field::FieldIndexing;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     type Fields = <Part as PseudoHeadersPart>::Fields;
-    let mut collector = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Request)?;
+    let mut collector = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Request);
     for (line, (name, value, indexing)) in [
         (b":method".as_slice(), b"GET".as_slice(), FieldIndexing::Allow),
         (b":scheme", b"https", FieldIndexing::Allow),

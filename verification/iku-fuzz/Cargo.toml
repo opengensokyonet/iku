@@ -76,3 +76,12 @@ path = "fuzz_targets/web_transport.rs"
 test = false
 doc = false
 bench = false
+
+# Keep the traits used by sakuya_var_int and iku on the same source.
+[patch.crates-io]
+nitori_bytes = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "1df361d3def83048ba855d8d5360cca9345ac753" }
+nitori_call = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "1df361d3def83048ba855d8d5360cca9345ac753" }
+nitori_codec = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "1df361d3def83048ba855d8d5360cca9345ac753" }
+nitori_hetero = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "1df361d3def83048ba855d8d5360cca9345ac753" }
+nitori_io = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "1df361d3def83048ba855d8d5360cca9345ac753" }
+nitori_tlv = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "1df361d3def83048ba855d8d5360cca9345ac753" }

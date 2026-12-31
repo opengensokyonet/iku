@@ -165,11 +165,12 @@ impl<T: Copy + Into<VarInt> + TryFrom<VarInt>, M> CapsuleHeader<T, M> {
     }
 }
 
+/// Encoded size of the two fields alone, in `u128` bytes. Each field
+/// occupies 1, 2, 4 or 8 bytes, including any preserved excess width.
 impl<T, M> KnownLen for CapsuleHeader<T, M> {
     type Length = u128;
     fn known_len(&self) -> u128 {
-        Widen::<u128>::widen(self.capsule_type.known_len())
-            .saturating_add(Widen::widen(self.length.known_len()))
+        Widen::widen(self.capsule_type.known_len() + self.length.known_len())
     }
 }
 

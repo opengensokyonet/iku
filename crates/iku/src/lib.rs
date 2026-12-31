@@ -7,8 +7,7 @@
 //!
 //! **Early preview (`0.1.0-alpha.1`):** APIs are experimental and may change
 //! before stability. Enabling `capsule` or `web-transport` (or `full`)
-//! requires nightly Rust (`impl_trait_in_assoc_type`, and
-//! `const_precise_live_drops` for `web-transport`).
+//! requires nightly Rust (`impl_trait_in_assoc_type`).
 //!
 //! # Feature flags
 //!
@@ -140,7 +139,7 @@
 //! };
 //!
 //! type Fields = <Part as PseudoHeadersPart>::Fields;
-//! let mut collector = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Request)?;
+//! let mut collector = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Request);
 //! for (line, (name, value, indexing)) in [
 //!     (b":method".as_slice(), b"POST".as_slice(), FieldIndexing::Allow),
 //!     (b":scheme", b"https", FieldIndexing::Allow),

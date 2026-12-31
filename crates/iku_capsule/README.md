@@ -18,6 +18,10 @@ sakuya_var_int = "0.1.0-alpha.1"
 
 (`nitori_io` and `sakuya_var_int` are needed only for the header-metadata example below.)
 
+## Encoded lengths
+
+`Capsule::new` and `Capsule::new_async` use the shortest type and length encodings, even if the measured length carries a wider encoding. Decoding and `Capsule::with_header` retain both widths for forwarding. `KnownLen` returns `u128` bytes for both types. A header counts just its two fields, and a capsule adds the full declared payload length.
+
 ## Quick start
 
 ### Decoding, preserving the next capsule, and forwarding verbatim vs shortest encoding

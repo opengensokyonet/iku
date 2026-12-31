@@ -2,7 +2,7 @@
 
 Version-independent WebTransport capsules and application protocol negotiation fields (`WT-Available-Protocols`, `WT-Protocol`) shared by HTTP/2 ([draft-ietf-webtrans-http2-16](https://datatracker.ietf.org/doc/html/draft-ietf-webtrans-http2-16)) and HTTP/3 ([draft-ietf-webtrans-http3-17](https://datatracker.ietf.org/doc/html/draft-ietf-webtrans-http3-17)).
 
-> **Early preview (`0.1.0-alpha.1`):** Experimental preview release. Public APIs may change before stability. Builds in `no_std` environments with `alloc`, forbids `unsafe` code, and requires nightly Rust (`nightly-2026-12-22`, `impl_trait_in_assoc_type`, `const_precise_live_drops`). Also re-exported as `iku::web_transport` from [`iku`](https://docs.rs/iku) when the `web-transport` feature is enabled.
+> **Early preview (`0.1.0-alpha.1`):** Experimental preview release. Public APIs may change before stability. Builds in `no_std` environments with `alloc`, forbids `unsafe` code, and requires nightly Rust (`nightly-2026-12-22`, `impl_trait_in_assoc_type`). Also re-exported as `iku::web_transport` from [`iku`](https://docs.rs/iku) when the `web-transport` feature is enabled.
 
 ## Overview
 
@@ -13,6 +13,8 @@ Version-independent WebTransport capsules and application protocol negotiation f
   - Flow-control capsules: `MaxData`, `MaxStreams`, `DataBlocked`, and `StreamsBlocked` carried inside `iku_capsule::Capsule`.
 - **Protocol negotiation fields**:
   - `AvailableProtocolsKey` (`WT-Available-Protocols`, client CONNECT request list) and `SelectedProtocolKey` (`WT-Protocol`, server response item), usable with `iku_semantics::field::{ReadField, SetField}`.
+
+All six capsule values implement `KnownLen` and `EncodeOn` for the payload alone. A close value occupies four bytes plus the UTF-8 message length. A drain value writes zero bytes and returns the empty report. Use `Capsule::new(kind, value)` for a complete capsule or retain the received header to preserve its field widths.
 
 ## Installation
 

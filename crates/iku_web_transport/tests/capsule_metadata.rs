@@ -263,12 +263,6 @@ fn receiver_failure_after_wait_counts_bytes_inside_a_utf8_character() {
 
 #[test]
 fn each_field_uses_its_own_bytes_and_options() {
-    const fn original_header(
-        checked: CloseSessionHeader<Positions>,
-    ) -> CapsuleHeader<CapsuleType, Positions> {
-        checked.capsule_header()
-    }
-
     let bytes = &[0x68, 0x43, 0x40, 6, 1, 2, 3, 4, b'a', b'b'];
     let mut input = Source {
         bytes,
@@ -295,7 +289,7 @@ fn each_field_uses_its_own_bytes_and_options() {
     );
 
     let mut sink = Sink::default();
-    let original = original_header(checked);
+    let original = checked.capsule_header();
     assert_eq!(original.without_metadata(), copy.capsule_header());
     let head = send(sink.encode_unpin(original)).unwrap();
     let body = send(sink.write_close_session_value_unpin(&value)).unwrap();
@@ -306,7 +300,11 @@ fn each_field_uses_its_own_bytes_and_options() {
     assert_eq!(sink.options[2..4], vec![vec![2, 3]; 2]);
     assert_eq!(sink.options[4..8], vec![vec![4, 5, 6, 7]; 4]);
     assert_eq!(sink.options[8..], vec![vec![8, 9]; 2]);
-    assert_eq!(value.into_application_error_message().as_str(), "ab");
+    let mut owned = Sink::default();
+    let report = send(owned.encode_unpin(value)).unwrap();
+    assert_eq!(report.0, [0, 1, 2, 3, 4, 5]);
+    assert_eq!(owned.bytes, bytes[4..]);
+    assert_eq!(owned.options, sink.options[4..]);
 }
 
 #[test]

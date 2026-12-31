@@ -4,6 +4,7 @@ use super::{ApplicationErrorMessage, CloseSession, CloseSessionHeader};
 use alloc::{string::String, vec::Vec};
 use core::str::Utf8Error;
 use nitori_call::{ReceiverAccess, call};
+use nitori_codec::EncodeOn;
 use nitori_io::{
     Combine, Value,
     adapters::{MapOptions, MappedOptions},
@@ -181,6 +182,19 @@ pub async fn write_close_session_value<
     .await
     .context(write_close_session_value_error::MessageSnafu)?;
     Ok(code.combine(message))
+}
+
+impl<'x, S, O> EncodeOn<&'x mut S> for CloseSession<O>
+where
+    S: ReceiverAccess<Family: Write<O, Report: Combine>>,
+{
+    type Output = <S::Family as Write<O>>::Report;
+    type Error = WriteCloseSessionValueError<<S::Family as Write<O>>::Error>;
+    type EncodingOn = impl Future<Output = Result<Self::Output, Self::Error>>;
+
+    fn encode_on(self, io: &'x mut S) -> Self::EncodingOn {
+        async move { write_close_session_value(io, &self).await }
+    }
 }
 
 /// The value of a WT_CLOSE_SESSION capsule could not be written.

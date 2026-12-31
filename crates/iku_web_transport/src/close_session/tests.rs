@@ -304,6 +304,61 @@ fn what_is_written_is_read_back() {
 }
 
 #[test]
+fn payload_codec_matches_borrowed_writes_at_length_boundaries() {
+    use iku_capsule::Capsule;
+
+    let kind = WebTransportCapsuleType::CloseSession.capsule_type();
+    for text in [
+        String::new(),
+        "x".repeat(59),
+        "x".repeat(60),
+        "🦀".repeat(256),
+    ] {
+        let value = close(u32::MAX, &text);
+        let bytes = value.known_len();
+        assert_eq!(bytes, 4 + text.len());
+        let mut body = Vec::new();
+        body.sync_encode_unpin(value.clone().into_receiver_access())
+            .unwrap();
+        assert_eq!(body.len(), bytes);
+        assert_eq!(&body[..4], &u32::MAX.to_be_bytes());
+        assert_eq!(&body[4..], text.as_bytes());
+
+        let capsule = Capsule::new(kind, value.clone()).unwrap();
+        assert_eq!(capsule.header, value.header().capsule_header());
+        let mut wire = Vec::new();
+        wire.sync_encode_unpin(capsule).unwrap();
+        assert_eq!(wire, encode(&value));
+        wire.push(0xff);
+        let (decoded, remaining) = read_all(&wire);
+        assert_eq!(decoded, value);
+        assert_eq!(remaining, [0xff]);
+    }
+}
+
+#[test]
+fn owned_encoding_reports_the_field_that_ran_out_of_space() {
+    for available in [3, 4, 5] {
+        let mut storage = [0; 5];
+        let mut sink = &mut storage[..available];
+        let error = sink
+            .sync_encode_unpin(close(0x0102_0304, "xy"))
+            .unwrap_err();
+        match error {
+            WriteCloseSessionValueError::Code { source } => {
+                assert_eq!(available, 3);
+                assert_eq!(source.completed(), available);
+            }
+            WriteCloseSessionValueError::Message { source } => {
+                assert!(available >= 4);
+                assert_eq!(source.completed(), available - 4);
+            }
+        }
+        assert_eq!(&storage[..available], &b"\x01\x02\x03\x04xy"[..available]);
+    }
+}
+
+#[test]
 fn read_stops_at_the_end_of_the_value() {
     let mut bytes = encode(&close(9, "bye"));
     // The next capsule: WT_DRAIN_SESSION.

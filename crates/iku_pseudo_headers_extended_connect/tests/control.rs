@@ -38,7 +38,7 @@ type Control = Sum![
 ];
 
 fn extended(explicit: bool) -> ExtendedConnect {
-    let mut fields = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Request).unwrap();
+    let mut fields = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Request);
     for (line, (name, value, indexing)) in [
         (":method", "CONNECT", NoInsert),
         (":scheme", "HtTpS", Allow),
@@ -215,8 +215,7 @@ fn extended_control_projects_each_field_storage_and_retains_borrows() {
     let path = *b"/Chat?A=b";
     let protocol = *b"webtransport";
     let host = *b"Chat.Example";
-    let mut fields =
-        PseudoHeaderCollector::<Fields, Mixed<'_>>::new(PseudoHeaderKind::Request).unwrap();
+    let mut fields = PseudoHeaderCollector::<Fields, Mixed<'_>>::new(PseudoHeaderKind::Request);
     for (line, (name, value, indexing)) in [
         (b":method".as_slice(), method.as_slice(), Never),
         (b":scheme".as_slice(), scheme.as_slice(), NoInsert),
@@ -342,7 +341,7 @@ fn double_slash_path_without_authority_is_rejected_when_constructing_the_semanti
 
 #[test]
 fn extension_contributes_no_response_form() {
-    let mut fields = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Response).unwrap();
+    let mut fields = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Response);
     fields
         .read_field(0, b":status", Bytes::from_static(b"200"), Never)
         .unwrap();

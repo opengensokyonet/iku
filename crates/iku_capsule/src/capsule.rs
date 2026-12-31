@@ -3,7 +3,7 @@
 use crate::CapsuleHeader;
 use nitori_call::{DirectAccess, IntoReceiverAccess, ProvideAccess, ReceiverAccess};
 use nitori_codec::{
-    BorrowedIo, DecodeFrom, DecodeOn, EncodeOn, Whole, Widen,
+    BorrowedIo, DecodeFrom, DecodeOn, EncodeOn, Whole,
     payload::{PayloadMode, Staged},
     staged::{AttachIo, KeepsIo, MapIo, MapOk},
 };
@@ -44,7 +44,15 @@ impl<T, P, M> From<Capsule<T, P, M>> for Envelope<T, P, M> {
 }
 
 impl<T: Copy + Into<VarInt> + TryFrom<VarInt>, P> Capsule<T, P> {
-    /// Measures the payload and uses the shortest encoding for both fields.
+    // A length conversion may return a field with a caller-selected width.
+    // Only fresh measurements discard it. Decoded envelopes retain both widths.
+    fn from_measured(value: Tlv<T, Length, P>) -> Self {
+        let header = CapsuleHeader::new(value.header.r#type.value, value.header.length.value.get());
+        Self::with_header(header, value.payload)
+    }
+
+    /// Measures the payload and uses the shortest encoding for both fields,
+    /// even when the measured length already carries a wider encoding.
     /// Returns [`NewTlvError::Length`] if the length cannot be represented.
     pub fn new(
         capsule_type: T,
@@ -54,10 +62,11 @@ impl<T: Copy + Into<VarInt> + TryFrom<VarInt>, P> Capsule<T, P> {
         P: KnownLen,
         Length: TryFrom<P::Length>,
     {
-        Envelope::new(VarIntField::shortest(capsule_type), payload).map(Into::into)
+        Tlv::new(capsule_type, payload).map(Self::from_measured)
     }
 
     /// Queries the exact remaining length without consuming the payload.
+    /// As in [`Self::new`], both fields use their shortest encodings.
     /// [`NewTlvError::Measure`] reports a failed query and [`NewTlvError::Length`]
     /// reports a length outside the wire range.
     pub async fn new_async(
@@ -74,14 +83,15 @@ impl<T: Copy + Into<VarInt> + TryFrom<VarInt>, P> Capsule<T, P> {
         P: ProvideAccess<AccessFamily: ExactLen>,
         Length: TryFrom<<P::AccessFamily as ExactLen>::Length>,
     {
-        Envelope::new_async(VarIntField::shortest(capsule_type), payload)
+        Tlv::new_async(capsule_type, payload)
             .await
-            .map(Into::into)
+            .map(Self::from_measured)
     }
 }
 
 impl<T, P, M> Capsule<T, P, M> {
-    /// Reuses the supplied header. Encoding checks the payload against its length.
+    /// Preserves both supplied field widths and their metadata. Encoding
+    /// checks the payload against the declared length.
     pub const fn with_header(header: CapsuleHeader<T, M>, payload: P) -> Self {
         Self { header, payload }
     }
@@ -127,13 +137,13 @@ impl<T, P: MapIo, M> MapIo for Capsule<T, P, M> {
     }
 }
 
-/// The declared size including both fields, even at the maximum payload length.
+/// The header's actual encoded width plus the declared payload length, in
+/// `u128` bytes. A header is at most 16 bytes and the payload at most
+/// 2<sup>62</sup> − 1 bytes, so the sum is exact even on 32-bit targets.
 impl<T, P, M> KnownLen for Capsule<T, P, M> {
     type Length = u128;
     fn known_len(&self) -> u128 {
-        self.header
-            .known_len()
-            .saturating_add(self.header.length().widen())
+        self.header.known_len() + u128::from(self.header.length().get())
     }
 }
 

@@ -67,11 +67,76 @@ fn known_and_queried_lengths_produce_the_same_shortest_capsule() {
 }
 
 #[derive(Debug)]
-struct Measure(u64);
-impl KnownLen for Measure {
-    type Length = u64;
-    fn known_len(&self) -> u64 {
+struct Measure<L>(L);
+impl<L: Copy> KnownLen for Measure<L> {
+    type Length = L;
+    fn known_len(&self) -> L {
         self.0
+    }
+}
+
+#[test]
+fn fresh_lengths_discard_excess_width_but_forwarding_preserves_it() {
+    let wide = VarIntField::new(VarInt::from_u32(3), VarIntWidth::Eight).unwrap();
+    let fresh = Capsule::new(Notice::Ping, Measure(wide))
+        .unwrap()
+        .map_payload(|_| *b"abc");
+    let queried = run_ready(Capsule::new_async(
+        Notice::Ping,
+        DirectAccess(Measure(wide)),
+    ))
+    .unwrap();
+    assert_eq!(queried.header, fresh.header);
+    let forwarded = Capsule::with_header(
+        CapsuleHeader::with_widths(
+            VarIntField::new(Notice::Ping, VarIntWidth::Four).unwrap(),
+            wide,
+        ),
+        *b"abc",
+    );
+    for (capsule, expected) in [
+        (fresh, &b"\x05\x03abc"[..]),
+        (forwarded, &b"\x80\0\0\x05\xc0\0\0\0\0\0\0\x03abc"[..]),
+    ] {
+        let mut wire = Vec::new();
+        wire.sync_encode_unpin(capsule).unwrap();
+        assert_eq!(wire, expected);
+        assert_eq!(capsule.known_len(), wire.len() as u128);
+        let mut input = wire.as_slice();
+        assert_eq!(
+            input
+                .sync_decode_unpin::<Capsule<Notice, [u8; 3]>>()
+                .unwrap(),
+            capsule
+        );
+        assert!(input.is_empty());
+    }
+}
+
+#[test]
+fn both_constructors_use_the_shortest_width_at_each_boundary() {
+    use VarIntWidth::{Eight, Four, One, Two};
+    for (n, width, header_bytes) in [
+        (0, One, 2u128),
+        (63, One, 2),
+        (64, Two, 4),
+        (16383, Two, 4),
+        (16384, Four, 8),
+        ((1 << 30) - 1, Four, 8),
+        (1 << 30, Eight, 16),
+        (VarInt::MAX.get(), Eight, 16),
+    ] {
+        let kind = CapsuleType::new(VarInt::new(n).unwrap());
+        let known = Capsule::new(kind, Measure(u128::from(n))).unwrap();
+        let queried = run_ready(Capsule::new_async(kind, DirectAccess(Measure(n)))).unwrap();
+        assert_eq!(known.header, queried.header);
+        assert_eq!(known.header.capsule_type_field().width(), width);
+        assert_eq!(known.header.length_field().width(), width);
+        let header_len: u128 = known.header.known_len();
+        let total: u128 = known.known_len();
+        assert_eq!(header_len, header_bytes);
+        assert_eq!(total, header_bytes + u128::from(n));
+        assert_eq!(queried.known_len(), total);
     }
 }
 
@@ -84,6 +149,9 @@ fn lengths_use_the_full_wire_range_before_any_payload_is_needed() {
     let NewTlvError::Length { source } =
         Capsule::new(Notice::Ping, Measure(maximum + 1)).unwrap_err();
     assert_eq!(source.value(), maximum + 1);
+    let NewTlvError::Length { source } =
+        Capsule::new(Notice::Ping, Measure(u128::MAX)).unwrap_err();
+    assert_eq!(source.value(), u128::MAX);
     assert!(matches!(
         run_ready(Capsule::new_async(Notice::Pong, DirectAccess(Measure(u64::MAX)))),
         Err(NewTlvError::Length { source }) if source.value() == u64::MAX

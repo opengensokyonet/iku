@@ -4,13 +4,11 @@
 use crate::capsule_type::WebTransportCapsuleType;
 use alloc::string::String;
 use iku_capsule::{CapsuleHeader, CapsuleType};
-use nitori_io::Value;
+use nitori_call::{DirectAccess, IntoReceiverAccess};
+use nitori_io::{KnownLen, Value};
 use sakuya_var_int::VarInt;
 use snafu::Snafu;
 
-// `#[call]` generates an operation struct, its fields and extension traits
-// without documentation; the functions they come from are documented.
-#[allow(missing_docs)]
 mod codec;
 
 pub use codec::{
@@ -177,8 +175,8 @@ impl<M> CloseSessionHeader<M> {
         })
     }
 
-    /// The capsule header, as it was given.
-    pub const fn capsule_header(self) -> CapsuleHeader<CapsuleType, M> {
+    /// Returns the original header, moving both fields and their metadata.
+    pub fn capsule_header(self) -> CapsuleHeader<CapsuleType, M> {
         self.header
     }
 
@@ -224,6 +222,11 @@ pub enum CloseSessionHeaderError {
 
 /// The value of a WT_CLOSE_SESSION capsule: the application's error code and
 /// message for ending the session (HTTP/3 §6).
+///
+/// [`KnownLen`] and [`EncodeOn`](nitori_codec::EncodeOn) cover only the value.
+/// Use [`iku_capsule::Capsule::new`] to include the type and length.
+/// Encoding uses each field’s metadata as its write options and combines
+/// the two reports in wire order, as [`write_close_session_value`] does.
 ///
 /// A session that ends without the capsule, by closing the CONNECT stream,
 /// is the same as one with code 0 and an empty message (§6); the receiver
@@ -280,15 +283,33 @@ impl<M> CloseSession<M> {
         let message_len = self.application_error_message().len();
         // Invariant: a message is at most `ApplicationErrorMessage::MAX_LEN`
         // bytes, so the value is at most 1028 bytes.
-        let length =
-            u32::try_from(message_len).expect("a message is at most 1024 bytes") + ERROR_CODE_LEN;
+        let length = VarInt::try_from(self.known_len()).expect("a close value fits in 1028 bytes");
         CloseSessionHeader {
             header: CapsuleHeader::new(
                 WebTransportCapsuleType::CloseSession.capsule_type(),
-                VarInt::from_u32(length),
+                length,
             ),
             message_len,
         }
+    }
+}
+
+impl<M> KnownLen for CloseSession<M> {
+    type Length = usize;
+
+    fn known_len(&self) -> usize {
+        ERROR_CODE_LEN as usize + self.application_error_message().len()
+    }
+}
+
+impl<M> IntoReceiverAccess for CloseSession<M>
+where
+    Self: Unpin,
+{
+    type Access = DirectAccess<Self>;
+
+    fn into_receiver_access(self) -> Self::Access {
+        DirectAccess(self)
     }
 }
 

@@ -135,7 +135,7 @@ use iku::semantics::{
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 1. Collect incoming HTTP/2 or HTTP/3 request pseudo-headers.
     type Fields = <Part as PseudoHeadersPart>::Fields;
-    let mut collector = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Request)?;
+    let mut collector = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Request);
     for (line, (name, value, indexing)) in [
         (b":method".as_slice(), b"POST".as_slice(), FieldIndexing::Allow),
         (b":scheme", b"https", FieldIndexing::Allow),
@@ -218,7 +218,7 @@ See the READMEs for [`iku_field_coding`](crates/iku_field_coding/README.md), [`i
 
 ## Development
 
-Install [rustup](https://rustup.rs/) and Python 3. `rust-toolchain.toml` pins `nightly-2026-12-22` with `rustfmt`, `clippy`, and the `x86_64-unknown-none` target. Run commands from the repository root so `rustup` selects the pinned toolchain. `iku_capsule` requires the nightly feature `impl_trait_in_assoc_type`, and `iku_web_transport` additionally requires `const_precise_live_drops`.
+Install [rustup](https://rustup.rs/) and Python 3. `rust-toolchain.toml` pins `nightly-2026-12-22` with `rustfmt`, `clippy`, and the `x86_64-unknown-none` target. Run commands from the repository root so `rustup` selects the pinned toolchain. `iku_capsule` and `iku_web_transport` require the nightly feature `impl_trait_in_assoc_type`.
 
 `serde_json` is used only as a development dependency of `iku_structured_fields` to run the HTTP working group test vectors in [`crates/iku_structured_fields/tests/vectors/`](crates/iku_structured_fields/tests/vectors/README.md) (BSD 3-Clause).
 

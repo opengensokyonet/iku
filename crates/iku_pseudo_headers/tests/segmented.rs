@@ -148,8 +148,7 @@ fn chained_inputs_reach_the_request_head_without_coalescing() {
     let path = String::from("/a%2Fb?q=1");
     let (first, last) = path.as_bytes().split_at(4);
     let mut fields =
-        PseudoHeaderCollector::<Fields, Uniform<Segments<'_>>>::new(PseudoHeaderKind::Request)
-            .unwrap();
+        PseudoHeaderCollector::<Fields, Uniform<Segments<'_>>>::new(PseudoHeaderKind::Request);
     for (line, (name, a, b)) in [
         (":method", "G", "ET"),
         (":scheme", "Ht", "TpS"),

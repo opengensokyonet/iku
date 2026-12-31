@@ -9,7 +9,7 @@ use iku_semantics::{
     field::{FieldIndexing, WithIndexing},
     token::{InvalidTokenCharacterError, Token, TokenError},
 };
-use nitori_hetero::{list::Concat, sum};
+use nitori_hetero::{ErrorSum, list::Concat, sum};
 
 type HttpFields = <HttpPart as PseudoHeadersPart>::Fields;
 type ExtendedFields = <Part as PseudoHeadersPart>::Fields;
@@ -17,9 +17,8 @@ type CombinedFields = <HttpFields as Concat<ExtendedFields>>::Output;
 
 #[test]
 fn protocol_is_only_known_with_extended_connect_selected() {
-    let mut http = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request).unwrap();
-    let mut extended =
-        PseudoHeaderCollector::<CombinedFields>::new(PseudoHeaderKind::Request).unwrap();
+    let mut http = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request);
+    let mut extended = PseudoHeaderCollector::<CombinedFields>::new(PseudoHeaderKind::Request);
     let protocol = Bytes::from(b"WebSocket".to_vec());
     let start = protocol.as_ptr();
     let error = http
@@ -48,8 +47,7 @@ fn invalid_protocol_reports_the_first_non_token_byte_and_allows_retry() {
         (b"/web", 0, b'/'),
         (b"web/", 3, b'/'),
     ] {
-        let mut collector =
-            PseudoHeaderCollector::<CombinedFields>::new(PseudoHeaderKind::Request).unwrap();
+        let mut collector = PseudoHeaderCollector::<CombinedFields>::new(PseudoHeaderKind::Request);
         let error = collector
             .read_field(
                 3,
@@ -67,6 +65,10 @@ fn invalid_protocol_reports_the_first_non_token_byte_and_allows_retry() {
             panic!("expected an invalid protocol value");
         };
         let token = sum::get::<TokenError, _, _>(source.as_sum()).unwrap();
+        assert_eq!(
+            source.as_sum().as_error().downcast_ref::<TokenError>(),
+            Some(token)
+        );
         assert_eq!(error.source().unwrap().to_string(), source.to_string());
         assert_eq!(source.to_string(), token.to_string());
         let TokenError::InvalidCharacter { source: character } = token else {
@@ -107,8 +109,7 @@ fn late_protocol_keeps_preceding_connect_fields_and_policies() {
     use iku_semantics::method::Method;
     use iku_uri::{Authority, PathAndQuery, Scheme};
 
-    let mut collector =
-        PseudoHeaderCollector::<CombinedFields>::new(PseudoHeaderKind::Request).unwrap();
+    let mut collector = PseudoHeaderCollector::<CombinedFields>::new(PseudoHeaderKind::Request);
     for (line, (name, text, indexing)) in [
         (":method", "CONNECT", FieldIndexing::NoInsert),
         (":scheme", "HtTpS", FieldIndexing::Allow),

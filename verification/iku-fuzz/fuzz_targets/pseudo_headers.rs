@@ -500,8 +500,7 @@ fn host_authority(host: Option<&Line>) -> Option<WithIndexing<Authority>> {
 }
 
 fn check_request(lines: &[Line], host: Option<&Line>) {
-    let mut collector =
-        PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request).unwrap();
+    let mut collector = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request);
     let Some(seen) = collect(
         lines,
         PseudoHeaderKind::Request,
@@ -539,8 +538,7 @@ fn check_headers(headers: RequestPseudoHeaders, seen: &Seen<'_>, host: Option<&L
     };
     assert_eq!(broken, None);
     let written = write_request(&RequestPseudoHeaders::from(&control), seen, host);
-    let mut collector =
-        PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request).unwrap();
+    let mut collector = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Request);
     for (index, line) in written.iter().enumerate() {
         let value = Bytes::copy_from_slice(&line.value);
         collector
@@ -552,7 +550,7 @@ fn check_headers(headers: RequestPseudoHeaders, seen: &Seen<'_>, host: Option<&L
 }
 
 fn check_extended(lines: &[Line], host: Option<&Line>) {
-    let new = || PseudoHeaderCollector::<ExtendedFields>::new(PseudoHeaderKind::Request).unwrap();
+    let new = || PseudoHeaderCollector::<ExtendedFields>::new(PseudoHeaderKind::Request);
     let mut collector = new();
     let Some(seen) = collect(
         lines,
@@ -613,8 +611,7 @@ fn check_extended(lines: &[Line], host: Option<&Line>) {
 }
 
 fn check_response(lines: &[Line]) {
-    let mut collector =
-        PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Response).unwrap();
+    let mut collector = PseudoHeaderCollector::<HttpFields>::new(PseudoHeaderKind::Response);
     let Some(seen) = collect(
         lines,
         PseudoHeaderKind::Response,

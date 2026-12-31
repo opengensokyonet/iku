@@ -28,7 +28,7 @@ const PATH: Field<'static> = (":path", "/api?item=1", NoInsert);
 const ASTERISK: Field<'static> = (":path", "*", Never);
 
 fn collect(fields: &[Field<'static>]) -> PseudoHeaderCollector<Fields> {
-    let mut collector = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Request).unwrap();
+    let mut collector = PseudoHeaderCollector::<Fields>::new(PseudoHeaderKind::Request);
     for (line, &(name, value, indexing)) in fields.iter().enumerate() {
         collector
             .read_field(
@@ -211,7 +211,7 @@ fn standard_options_can_borrow_values_without_authority() {
     let scheme = String::from("https");
     let path = String::from("/api?item=1");
     let mut collector =
-        PseudoHeaderCollector::<Fields, Uniform<&[u8]>>::new(PseudoHeaderKind::Request).unwrap();
+        PseudoHeaderCollector::<Fields, Uniform<&[u8]>>::new(PseudoHeaderKind::Request);
     for (line, (name, value)) in [
         (b":method".as_slice(), method.as_bytes()),
         (b":scheme".as_slice(), scheme.as_bytes()),
@@ -248,8 +248,7 @@ fn standard_options_can_borrow_values_without_authority() {
 fn response_requires_status_and_retains_its_policy() {
     type ResponseFields = List![StatusField, MethodField];
 
-    let mut collector =
-        PseudoHeaderCollector::<ResponseFields>::new(PseudoHeaderKind::Response).unwrap();
+    let mut collector = PseudoHeaderCollector::<ResponseFields>::new(PseudoHeaderKind::Response);
     collector
         .read_field(0, b":status", Bytes::from_static(b"103"), Never)
         .unwrap();
@@ -259,7 +258,7 @@ fn response_requires_status_and_retains_its_policy() {
     assert_eq!(status.value.get(), 103);
     assert_eq!(status.indexing, Never);
 
-    let empty = PseudoHeaderCollector::<ResponseFields>::new(PseudoHeaderKind::Response).unwrap();
+    let empty = PseudoHeaderCollector::<ResponseFields>::new(PseudoHeaderKind::Response);
     assert!(matches!(Part::response(empty), Err(MissingStatusError)));
 }
 
