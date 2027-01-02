@@ -1,7 +1,7 @@
 //! Prefixed integers and static Huffman coding shared by HPACK
 //! ([RFC 7541] §5 and Appendix B) and QPACK ([RFC 9204] §4.1).
 //!
-//! **Early preview (`0.1.0-alpha.1`):** Experimental API that may change
+//! **Early preview (`0.1.0-alpha.2`):** Experimental API that may change
 //! before stability. Also re-exported as `iku::field_coding` from the
 //! [`iku`](https://docs.rs/iku) umbrella crate.
 //!

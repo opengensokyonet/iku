@@ -2,7 +2,7 @@
 
 Structured Field Values for HTTP ([RFC 9651](https://www.rfc-editor.org/rfc/rfc9651.html)): items, lists, dictionaries, parameters, and all bare item types parsed and serialized with checked types.
 
-> **Early preview (`0.1.0-alpha.1`):** Experimental preview release. Public APIs may change before stability. Builds in `no_std` environments with `alloc` and forbids `unsafe` code. Also re-exported as `iku::structured_fields` from [`iku`](https://docs.rs/iku).
+> **Early preview (`0.1.0-alpha.2`):** Experimental preview release. Public APIs may change before stability. Builds in `no_std` environments with `alloc` and forbids `unsafe` code. Also re-exported as `iku::structured_fields` from [`iku`](https://docs.rs/iku).
 
 ## Installation
 
@@ -10,8 +10,8 @@ Direct dependencies for the runnable example below:
 
 ```toml
 [dependencies]
-iku_semantics = "0.1.0-alpha.1"
-iku_structured_fields = "0.1.0-alpha.1"
+iku_semantics = "0.1.0-alpha.2"
+iku_structured_fields = "0.1.0-alpha.2"
 ```
 
 ## Quick start

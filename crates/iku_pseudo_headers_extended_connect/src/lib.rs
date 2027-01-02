@@ -1,7 +1,7 @@
 //! The `:protocol` pseudo-header field contributed by Extended CONNECT
 //! ([RFC 8441], [RFC 9220]).
 //!
-//! **Early preview (`0.1.0-alpha.1`):** Experimental API that may change
+//! **Early preview (`0.1.0-alpha.2`):** Experimental API that may change
 //! before stability. Also re-exported as
 //! `iku::pseudo_headers_extended_connect` from the
 //! [`iku`](https://docs.rs/iku) umbrella crate when `extended-connect` or

@@ -2,7 +2,7 @@
 
 Version-independent WebTransport capsules and application protocol negotiation fields (`WT-Available-Protocols`, `WT-Protocol`) shared by HTTP/2 ([draft-ietf-webtrans-http2-16](https://datatracker.ietf.org/doc/html/draft-ietf-webtrans-http2-16)) and HTTP/3 ([draft-ietf-webtrans-http3-17](https://datatracker.ietf.org/doc/html/draft-ietf-webtrans-http3-17)).
 
-> **Early preview (`0.1.0-alpha.1`):** Experimental preview release. Public APIs may change before stability. Builds in `no_std` environments with `alloc`, forbids `unsafe` code, and requires nightly Rust (`nightly-2026-12-22`, `impl_trait_in_assoc_type`). Also re-exported as `iku::web_transport` from [`iku`](https://docs.rs/iku) when the `web-transport` feature is enabled.
+> **Early preview (`0.1.0-alpha.2`):** Experimental preview release. Public APIs may change before stability. Builds in `no_std` environments with `alloc`, forbids `unsafe` code, and requires nightly Rust (`nightly-2026-12-22`, `impl_trait_in_assoc_type`). Also re-exported as `iku::web_transport` from [`iku`](https://docs.rs/iku) when the `web-transport` feature is enabled.
 
 ## Overview
 
@@ -22,10 +22,10 @@ Direct dependencies for the runnable examples below:
 
 ```toml
 [dependencies]
-iku_capsule = "0.1.0-alpha.1"
-iku_web_transport = "0.1.0-alpha.1"
-nitori_codec = "0.1.0-alpha.2"
-sakuya_var_int = "0.1.0-alpha.1"
+iku_capsule = "0.1.0-alpha.2"
+iku_web_transport = "0.1.0-alpha.2"
+nitori_codec = "0.1.0-alpha.3"
+sakuya_var_int = "0.1.0-alpha.2"
 ```
 
 ## Quick start

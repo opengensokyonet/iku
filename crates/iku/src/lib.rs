@@ -5,7 +5,7 @@
 //! entry point controlled by Cargo features, or depend on the fine-grained
 //! `iku_*` subcrates directly to minimize dependency edges.
 //!
-//! **Early preview (`0.1.0-alpha.1`):** APIs are experimental and may change
+//! **Early preview (`0.1.0-alpha.2`):** APIs are experimental and may change
 //! before stability. Enabling `capsule` or `web-transport` (or `full`)
 //! requires nightly Rust (`impl_trait_in_assoc_type`).
 //!

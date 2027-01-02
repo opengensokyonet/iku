@@ -2,7 +2,7 @@
 
 Typed HTTP pseudo-header declarations and collection shared by HTTP/2 ([RFC 9113](https://www.rfc-editor.org/rfc/rfc9113.html) §8.3) and HTTP/3 ([RFC 9114](https://www.rfc-editor.org/rfc/rfc9114.html) §4.3).
 
-> **Early preview (`0.1.0-alpha.1`):** Experimental preview release. Public APIs may change before stability. Builds in `no_std` environments with `alloc` and forbids `unsafe` code. Also re-exported as `iku::pseudo_headers` from [`iku`](https://docs.rs/iku).
+> **Early preview (`0.1.0-alpha.2`):** Experimental preview release. Public APIs may change before stability. Builds in `no_std` environments with `alloc` and forbids `unsafe` code. Also re-exported as `iku::pseudo_headers` from [`iku`](https://docs.rs/iku).
 
 ## Installation
 
@@ -11,8 +11,8 @@ Direct dependencies for the runnable example below:
 ```toml
 [dependencies]
 bytes = "1"
-iku_pseudo_headers = "0.1.0-alpha.1"
-iku_semantics = "0.1.0-alpha.1"
+iku_pseudo_headers = "0.1.0-alpha.2"
+iku_semantics = "0.1.0-alpha.2"
 ```
 
 ## Quick start

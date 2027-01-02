@@ -2,7 +2,7 @@
 
 The Capsule Protocol ([RFC 9297](https://www.rfc-editor.org/rfc/rfc9297.html) §3) with bounded and whole-value codecs over `nitori_io`.
 
-> **Early preview (`0.1.0-alpha.1`):** Experimental preview release. Public APIs may change before stability. Builds in `no_std` environments with `alloc`, forbids `unsafe` code, and requires nightly Rust (`nightly-2026-12-22`, `impl_trait_in_assoc_type`). Also re-exported as `iku::capsule` from [`iku`](https://docs.rs/iku) when the `capsule` feature is enabled.
+> **Early preview (`0.1.0-alpha.2`):** Experimental preview release. Public APIs may change before stability. Builds in `no_std` environments with `alloc`, forbids `unsafe` code, and requires nightly Rust (`nightly-2026-12-22`, `impl_trait_in_assoc_type`). Also re-exported as `iku::capsule` from [`iku`](https://docs.rs/iku) when the `capsule` feature is enabled.
 
 ## Installation
 
@@ -10,10 +10,10 @@ Direct dependencies for the runnable examples below:
 
 ```toml
 [dependencies]
-iku_capsule = "0.1.0-alpha.1"
-nitori_codec = "0.1.0-alpha.2"
-nitori_io = "0.1.0-alpha.2"
-sakuya_var_int = "0.1.0-alpha.1"
+iku_capsule = "0.1.0-alpha.2"
+nitori_codec = "0.1.0-alpha.3"
+nitori_io = "0.1.0-alpha.3"
+sakuya_var_int = "0.1.0-alpha.2"
 ```
 
 (`nitori_io` and `sakuya_var_int` are needed only for the header-metadata example below.)

@@ -1,6 +1,6 @@
 //! The Capsule Protocol ([RFC 9297] §3), for iku.
 //!
-//! **Early preview (`0.1.0-alpha.1`):** Experimental API that may change
+//! **Early preview (`0.1.0-alpha.2`):** Experimental API that may change
 //! before stability. Requires nightly Rust (`impl_trait_in_assoc_type`).
 //! Also re-exported as `iku::capsule` from the [`iku`](https://docs.rs/iku)
 //! umbrella crate when the `capsule` feature is enabled.

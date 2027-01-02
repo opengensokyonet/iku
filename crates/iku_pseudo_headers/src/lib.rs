@@ -1,6 +1,6 @@
 //! Typed HTTP pseudo-header declarations and collection.
 //!
-//! **Early preview (`0.1.0-alpha.1`):** Experimental API that may change
+//! **Early preview (`0.1.0-alpha.2`):** Experimental API that may change
 //! before stability. Also re-exported as `iku::pseudo_headers` from the
 //! [`iku`](https://docs.rs/iku) umbrella crate.
 //!

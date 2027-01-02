@@ -1,6 +1,6 @@
 //! Extended CONNECT request control data ([RFC 8441 §4], [RFC 9220]).
 //!
-//! **Early preview (`0.1.0-alpha.1`):** Experimental API that may change
+//! **Early preview (`0.1.0-alpha.2`):** Experimental API that may change
 //! before stability. Also re-exported as `iku::semantics_extended_connect`
 //! from the [`iku`](https://docs.rs/iku) umbrella crate when
 //! `extended-connect` or `semantics-extended-connect` is enabled.

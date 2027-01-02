@@ -2,13 +2,13 @@
 
 Checked value types of HTTP semantics ([RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html)) shared by HTTP/1.1, HTTP/2, and HTTP/3: tokens, field names/values/sections, methods, status codes, request targets, message heads, and core fields (`Content-Length`, `Host`, `TE`, `Connection`).
 
-> **Early preview (`0.1.0-alpha.1`):** Experimental preview release. Public APIs may change before stability. Builds in `no_std` environments with `alloc` and forbids `unsafe` code. Also re-exported as `iku::semantics` from [`iku`](https://docs.rs/iku).
+> **Early preview (`0.1.0-alpha.2`):** Experimental preview release. Public APIs may change before stability. Builds in `no_std` environments with `alloc` and forbids `unsafe` code. Also re-exported as `iku::semantics` from [`iku`](https://docs.rs/iku).
 
 ## Installation
 
 ```toml
 [dependencies]
-iku_semantics = "0.1.0-alpha.1"
+iku_semantics = "0.1.0-alpha.2"
 ```
 
 ## Quick start

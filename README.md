@@ -4,7 +4,7 @@ Version-independent HTTP building blocks for [Open Gensokyo Network](https://git
 
 `iku` provides the parts of HTTP shared across HTTP/1.1, HTTP/2, and HTTP/3 as nine protocol subcrates plus the umbrella crate: checked HTTP semantics (RFC 9110), target URI components (RFC 3986), typed pseudo-headers, Extended CONNECT request forms (RFC 8441, RFC 9220), HPACK/QPACK prefixed integers and static Huffman coding (RFC 7541, RFC 9204), Structured Field Values (RFC 9651), the Capsule Protocol (RFC 9297 §3), and version-independent WebTransport capsules and negotiation fields. In the Open Gensokyo Network stack, the HTTP/1.1 (`kyouko`), HTTP/2 (`kosuzu`), and HTTP/3 implementations all build on `iku`.
 
-> **Early preview (`0.1.0-alpha.1`):** All crates in this repository are experimental preview releases. Public APIs and feature sets may change before stability. All crates support `no_std` (with `alloc`) and forbid `unsafe` code.
+> **Early preview (`0.1.0-alpha.2`):** All crates in this repository are experimental preview releases. Public APIs and feature sets may change before stability. All crates support `no_std` (with `alloc`) and forbid `unsafe` code.
 
 Source: [opengensokyonet/iku](https://github.com/opengensokyonet/iku).
 
@@ -34,27 +34,27 @@ Default features (`uri`, `semantics`, `pseudo-headers`, `field-coding`, `structu
 
 ```toml
 [dependencies]
-iku = "0.1.0-alpha.1"
+iku = "0.1.0-alpha.2"
 ```
 
 With Extended CONNECT, Capsules, and WebTransport enabled (requires nightly Rust for `iku_capsule` and `iku_web_transport`):
 
 ```toml
 [dependencies]
-iku = { version = "0.1.0-alpha.1", features = ["full"] }
+iku = { version = "0.1.0-alpha.2", features = ["full"] }
 ```
 
 Or depend on an individual crate directly:
 
 ```toml
 [dependencies]
-iku_uri = "0.1.0-alpha.1"
-iku_semantics = "0.1.0-alpha.1"
+iku_uri = "0.1.0-alpha.2"
+iku_semantics = "0.1.0-alpha.2"
 ```
 
 ## Quick start
 
-Each example below is a **runnable example** requiring only `iku = "0.1.0-alpha.1"` with default features.
+Each example below is a **runnable example** requiring only `iku = "0.1.0-alpha.2"` with default features.
 
 ### Checking and normalizing RFC 3986 target URI components (`iku::uri`)
 

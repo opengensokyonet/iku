@@ -12,12 +12,12 @@ cargo-fuzz = true
 resolver = "3"
 
 [dependencies]
-nitori_bytes = { version = "0.1.0-alpha.2", default-features = false }
-nitori_call = { version = "0.1.0-alpha.2", default-features = false }
-nitori_codec = { version = "0.1.0-alpha.2", default-features = false }
-nitori_hetero = { version = "0.1.0-alpha.2", default-features = false }
-nitori_io = { version = "0.1.0-alpha.2", default-features = false }
-sakuya_var_int = "0.1.0-alpha.1"
+nitori_bytes = { version = "0.1.0-alpha.3", default-features = false }
+nitori_call = { version = "0.1.0-alpha.3", default-features = false }
+nitori_codec = { version = "0.1.0-alpha.3", default-features = false }
+nitori_hetero = { version = "0.1.0-alpha.3", default-features = false }
+nitori_io = { version = "0.1.0-alpha.3", default-features = false }
+sakuya_var_int = "0.1.0-alpha.2"
 iku_capsule = { path = "../../crates/iku_capsule" }
 iku_pseudo_headers = { path = "../../crates/iku_pseudo_headers" }
 iku_pseudo_headers_extended_connect = { path = "../../crates/iku_pseudo_headers_extended_connect" }
@@ -77,11 +77,3 @@ test = false
 doc = false
 bench = false
 
-# Keep the traits used by sakuya_var_int and iku on the same source.
-[patch.crates-io]
-nitori_bytes = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "7747180eaa0b4494b96a48287f04822c1e36b73f" }
-nitori_call = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "7747180eaa0b4494b96a48287f04822c1e36b73f" }
-nitori_codec = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "7747180eaa0b4494b96a48287f04822c1e36b73f" }
-nitori_hetero = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "7747180eaa0b4494b96a48287f04822c1e36b73f" }
-nitori_io = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "7747180eaa0b4494b96a48287f04822c1e36b73f" }
-nitori_tlv = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "7747180eaa0b4494b96a48287f04822c1e36b73f" }

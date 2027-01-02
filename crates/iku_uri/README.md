@@ -2,13 +2,13 @@
 
 Target URI components used by HTTP ([RFC 3986](https://www.rfc-editor.org/rfc/rfc3986.html)), checked at construction: `Scheme`, `Authority`, `Host`, and `PathAndQuery`.
 
-> **Early preview (`0.1.0-alpha.1`):** Experimental preview release. Public APIs may change before stability. Builds in `no_std` environments with `alloc` and forbids `unsafe` code. Also re-exported as `iku::uri` from [`iku`](https://docs.rs/iku).
+> **Early preview (`0.1.0-alpha.2`):** Experimental preview release. Public APIs may change before stability. Builds in `no_std` environments with `alloc` and forbids `unsafe` code. Also re-exported as `iku::uri` from [`iku`](https://docs.rs/iku).
 
 ## Installation
 
 ```toml
 [dependencies]
-iku_uri = "0.1.0-alpha.1"
+iku_uri = "0.1.0-alpha.2"
 ```
 
 ## Quick start

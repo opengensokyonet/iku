@@ -14,7 +14,7 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 edition = "2024"
 license = "Apache-2.0 OR MIT"
 repository = "https://github.com/opengensokyonet/iku"
@@ -30,21 +30,21 @@ broken_intra_doc_links = "deny"
 
 [workspace.dependencies]
 bytes = { version = "1.12.1", default-features = false }
-iku_capsule = { path = "crates/iku_capsule", version = "0.1.0-alpha.1" }
-iku_field_coding = { path = "crates/iku_field_coding", version = "0.1.0-alpha.1" }
-iku_pseudo_headers = { path = "crates/iku_pseudo_headers", version = "0.1.0-alpha.1" }
-iku_pseudo_headers_extended_connect = { path = "crates/iku_pseudo_headers_extended_connect", version = "0.1.0-alpha.1" }
-iku_semantics = { path = "crates/iku_semantics", version = "0.1.0-alpha.1" }
-iku_semantics_extended_connect = { path = "crates/iku_semantics_extended_connect", version = "0.1.0-alpha.1" }
-iku_structured_fields = { path = "crates/iku_structured_fields", version = "0.1.0-alpha.1" }
-iku_uri = { path = "crates/iku_uri", version = "0.1.0-alpha.1" }
-iku_web_transport = { path = "crates/iku_web_transport", version = "0.1.0-alpha.1" }
-nitori_bytes = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "7c26edf1c73f7e51e76099c9cf94ae4915961419", default-features = false }
-nitori_call = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "7c26edf1c73f7e51e76099c9cf94ae4915961419", default-features = false }
-nitori_codec = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "7c26edf1c73f7e51e76099c9cf94ae4915961419", default-features = false }
-nitori_hetero = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "7c26edf1c73f7e51e76099c9cf94ae4915961419", default-features = false }
-nitori_io = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "7c26edf1c73f7e51e76099c9cf94ae4915961419", default-features = false }
-nitori_iter = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "7c26edf1c73f7e51e76099c9cf94ae4915961419", default-features = false }
-nitori_tlv = { version = "0.1.0-alpha.2", git = "https://github.com/opengensokyonet/nitori", rev = "7c26edf1c73f7e51e76099c9cf94ae4915961419" }
-sakuya_var_int = { version = "0.0.0", git = "https://github.com/opengensokyonet/sakuya", rev = "67e54f6c37c7209e080f8b132264ba3026b8d2bb", default-features = false }
+iku_capsule = { path = "crates/iku_capsule", version = "0.1.0-alpha.2" }
+iku_field_coding = { path = "crates/iku_field_coding", version = "0.1.0-alpha.2" }
+iku_pseudo_headers = { path = "crates/iku_pseudo_headers", version = "0.1.0-alpha.2" }
+iku_pseudo_headers_extended_connect = { path = "crates/iku_pseudo_headers_extended_connect", version = "0.1.0-alpha.2" }
+iku_semantics = { path = "crates/iku_semantics", version = "0.1.0-alpha.2" }
+iku_semantics_extended_connect = { path = "crates/iku_semantics_extended_connect", version = "0.1.0-alpha.2" }
+iku_structured_fields = { path = "crates/iku_structured_fields", version = "0.1.0-alpha.2" }
+iku_uri = { path = "crates/iku_uri", version = "0.1.0-alpha.2" }
+iku_web_transport = { path = "crates/iku_web_transport", version = "0.1.0-alpha.2" }
+nitori_bytes = { version = "0.1.0-alpha.3", default-features = false }
+nitori_call = { version = "0.1.0-alpha.3", default-features = false }
+nitori_codec = { version = "0.1.0-alpha.3", default-features = false }
+nitori_hetero = { version = "0.1.0-alpha.3", default-features = false }
+nitori_io = { version = "0.1.0-alpha.3", default-features = false }
+nitori_iter = { version = "0.1.0-alpha.3", default-features = false }
+nitori_tlv = "0.1.0-alpha.3"
+sakuya_var_int = { version = "0.1.0-alpha.2", default-features = false }
 snafu = { package = "nitori_snafu", version = "0.1.0-alpha.2", default-features = false, features = ["rust_1_81"] }

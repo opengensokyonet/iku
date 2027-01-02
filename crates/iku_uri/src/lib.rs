@@ -1,6 +1,6 @@
 //! Target URI components used by HTTP ([RFC 3986]), checked at construction.
 //!
-//! **Early preview (`0.1.0-alpha.1`):** Experimental API that may change
+//! **Early preview (`0.1.0-alpha.2`):** Experimental API that may change
 //! before stability. Also re-exported as `iku::uri` from the
 //! [`iku`](https://docs.rs/iku) umbrella crate.
 //!

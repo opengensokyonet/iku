@@ -1,6 +1,6 @@
 //! The parts of WebTransport that do not depend on the HTTP version, for iku.
 //!
-//! **Early preview (`0.1.0-alpha.1`):** Experimental API that may change
+//! **Early preview (`0.1.0-alpha.2`):** Experimental API that may change
 //! before stability. Requires nightly Rust (`impl_trait_in_assoc_type`).
 //! Also re-exported as `iku::web_transport`
 //! from the [`iku`](https://docs.rs/iku) umbrella crate when the

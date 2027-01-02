@@ -4,7 +4,7 @@ Version-independent HTTP building blocks for [Open Gensokyo Network](https://git
 
 `iku` is a thin `no_std` (with `alloc`) umbrella crate re-exporting nine protocol subcrates behind Cargo features.
 
-> **Early preview (`0.1.0-alpha.1`):** Experimental preview release. Public APIs may change before stability. Enabling `capsule`, `web-transport`, or `full` requires nightly Rust (`nightly-2026-12-22`).
+> **Early preview (`0.1.0-alpha.2`):** Experimental preview release. Public APIs may change before stability. Enabling `capsule`, `web-transport`, or `full` requires nightly Rust (`nightly-2026-12-22`).
 
 ## Feature flags
 
@@ -28,21 +28,21 @@ Default HTTP core features:
 
 ```toml
 [dependencies]
-iku = "0.1.0-alpha.1"
+iku = "0.1.0-alpha.2"
 ```
 
 All features including Extended CONNECT, Capsules, and WebTransport:
 
 ```toml
 [dependencies]
-iku = { version = "0.1.0-alpha.1", features = ["full"] }
+iku = { version = "0.1.0-alpha.2", features = ["full"] }
 ```
 
 Select a minimal subset:
 
 ```toml
 [dependencies]
-iku = { version = "0.1.0-alpha.1", default-features = false, features = ["uri", "structured-fields"] }
+iku = { version = "0.1.0-alpha.2", default-features = false, features = ["uri", "structured-fields"] }
 ```
 
 ## Choosing `iku` vs subcrates
@@ -51,7 +51,7 @@ Use `iku` when you want a single dependency with feature flags covering the nine
 
 ## Quick start
 
-Each example below is a **runnable example** using default `iku` features (`iku = "0.1.0-alpha.1"`).
+Each example below is a **runnable example** using default `iku` features (`iku = "0.1.0-alpha.2"`).
 
 ### Target URI parsing and authority normalization (`iku::uri`)
 

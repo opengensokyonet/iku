@@ -1,7 +1,7 @@
 //! The value types of HTTP semantics ([RFC 9110]) that HTTP/1.1, HTTP/2 and
 //! HTTP/3 share, for iku.
 //!
-//! **Early preview (`0.1.0-alpha.1`):** Experimental API that may change
+//! **Early preview (`0.1.0-alpha.2`):** Experimental API that may change
 //! before stability. Also re-exported as `iku::semantics` from the
 //! [`iku`](https://docs.rs/iku) umbrella crate.
 //!
