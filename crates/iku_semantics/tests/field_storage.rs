@@ -1,3 +1,5 @@
+//! Validation, comparison and hashing of field data across buffer boundaries.
+
 use bytes::{Buf, Bytes};
 use iku_semantics::field::{FieldName, FieldValue, FieldValueError};
 use iku_semantics::token::Token;

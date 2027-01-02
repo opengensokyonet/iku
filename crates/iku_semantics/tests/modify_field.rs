@@ -1,3 +1,5 @@
+//! Replacing typed fields and appending list members while preserving indexing policies.
+
 use core::{error::Error, num::ParseIntError};
 
 use bytes::{Buf, Bytes};

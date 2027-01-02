@@ -191,8 +191,6 @@
 //! ```
 
 #![no_std]
-#![forbid(unsafe_code)]
-#![warn(missing_docs)]
 
 #[cfg(feature = "uri")]
 pub use iku_uri as uri;

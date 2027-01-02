@@ -1,3 +1,5 @@
+//! Capsule header encoding widths and progress on partial reads and writes.
+
 use iku_capsule::{
     CapsuleHeader, CapsuleType, ReadHeaderError, WriteHeaderError, WriteVarIntError,
 };

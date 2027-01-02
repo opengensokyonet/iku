@@ -44,8 +44,6 @@
 //!
 //! [RFC 3986]: https://www.rfc-editor.org/rfc/rfc3986.html
 #![no_std]
-#![forbid(unsafe_code)]
-#![warn(missing_docs)]
 
 extern crate alloc;
 

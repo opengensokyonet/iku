@@ -1,3 +1,5 @@
+//! Required pseudo-headers and indexing policies for each request form and for responses.
+
 use bytes::Bytes;
 use iku_pseudo_headers::{
     IntoRequestControlError, MethodField, MissingStatusError, Part, PseudoHeaderCollector,

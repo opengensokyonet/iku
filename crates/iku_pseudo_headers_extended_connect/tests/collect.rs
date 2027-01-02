@@ -1,3 +1,5 @@
+//! Collecting and validating the `:protocol` pseudo-header for extended CONNECT.
+
 use bytes::Bytes;
 use core::error::Error;
 use iku_pseudo_headers::{

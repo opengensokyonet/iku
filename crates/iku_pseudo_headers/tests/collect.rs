@@ -1,3 +1,5 @@
+//! Collecting pseudo-headers, rejecting invalid fields and retrying empty slots.
+
 use bytes::{Buf, BufMut, Bytes};
 use core::{error::Error, marker::PhantomData};
 use iku_pseudo_headers::{

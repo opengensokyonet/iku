@@ -34,8 +34,6 @@
 //! [RFC 8441 §4]: https://www.rfc-editor.org/rfc/rfc8441.html#section-4
 //! [RFC 9220]: https://www.rfc-editor.org/rfc/rfc9220.html
 #![no_std]
-#![forbid(unsafe_code)]
-#![warn(missing_docs)]
 
 use bytes::Bytes;
 use core::{

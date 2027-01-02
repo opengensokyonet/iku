@@ -1,3 +1,5 @@
+//! Request control conversions preserve the selected authority and indexing policies.
+
 use bytes::Bytes;
 use core::{error::Error, ptr};
 use iku_pseudo_headers::{IntoRequestControlError, PseudoHeader, RequestPseudoHeaders, StorageFor};

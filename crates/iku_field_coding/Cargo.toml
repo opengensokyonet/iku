@@ -12,3 +12,6 @@ readme = "README.md"
 [dependencies]
 bytes.workspace = true
 snafu.workspace = true
+
+[lints]
+workspace = true

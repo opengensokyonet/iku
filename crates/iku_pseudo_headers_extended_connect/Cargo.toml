@@ -18,3 +18,6 @@ nitori_hetero.workspace = true
 snafu.workspace = true
 bytes.workspace = true
 iku_uri.workspace = true
+
+[lints]
+workspace = true

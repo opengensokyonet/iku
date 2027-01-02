@@ -1,15 +1,18 @@
+//! Shared helpers for testing buffer access and hashing.
+
 use bytes::Buf;
 use core::cell::Cell;
 use nitori_bytes::AsBuf;
 use std::hash::{Hash, Hasher};
 
-// Consecutive chunks can cover different amounts of the same prefix.
+/// A buffer whose chunks alternate between the remaining bytes and at most one byte.
 pub struct AlternatingPrefix<'a> {
     bytes: &'a [u8],
     short: Cell<bool>,
 }
 
 impl<'a> AlternatingPrefix<'a> {
+    /// Starts with the entire slice visible on the first call to `chunk`.
     pub fn new(bytes: &'a [u8]) -> Self {
         Self {
             bytes,
@@ -61,6 +64,7 @@ impl Hasher for Writes {
     }
 }
 
+/// Records the bytes passed to each `Hasher::write` call in order.
 pub fn writes(value: &impl Hash) -> Vec<Vec<u8>> {
     let mut hasher = Writes::default();
     value.hash(&mut hasher);

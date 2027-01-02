@@ -1,3 +1,5 @@
+//! Request control views and the rules for ordinary and extended CONNECT.
+
 use iku_semantics::{
     field::{FieldLineWithoutIndexing, FieldSection},
     head::{

@@ -17,3 +17,6 @@ nitori_hetero.workspace = true
 
 [dev-dependencies]
 iku_uri.workspace = true
+
+[lints]
+workspace = true

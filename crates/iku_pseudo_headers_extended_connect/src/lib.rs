@@ -35,8 +35,6 @@
 //! [RFC 8441]: https://www.rfc-editor.org/rfc/rfc8441.html
 //! [RFC 9220]: https://www.rfc-editor.org/rfc/rfc9220.html
 #![no_std]
-#![forbid(unsafe_code)]
-#![warn(missing_docs)]
 
 mod control;
 mod request;

@@ -77,8 +77,6 @@
 //!
 //! The package does not use the standard library; it needs `alloc`.
 #![no_std]
-#![forbid(unsafe_code)]
-#![warn(missing_docs)]
 
 use iku_semantics::{method::Method, status::StatusCode};
 use iku_uri::{Authority, Scheme};

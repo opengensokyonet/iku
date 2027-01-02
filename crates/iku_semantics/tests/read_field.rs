@@ -1,3 +1,5 @@
+//! Reading typed fields from field lines and cached values, including error positions.
+
 use core::{borrow::Borrow, ptr};
 
 use bytes::Buf;

@@ -1,3 +1,5 @@
+//! Extended CONNECT control data preserves field storage and enforces target URI rules.
+
 use bytes::{Buf, Bytes};
 use core::marker::PhantomData;
 use iku_pseudo_headers::{

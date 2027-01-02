@@ -1,3 +1,5 @@
+//! Borrowing field rows in order, with and without indexing policies.
+
 use core::{marker::PhantomData, ptr, slice};
 
 use bytes::{Buf, buf::Chain};

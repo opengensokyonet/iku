@@ -25,3 +25,6 @@ sakuya_var_int.workspace = true
 [dev-dependencies]
 nitori_io = { workspace = true, features = ["std"] }
 iku_uri.workspace = true
+
+[lints]
+workspace = true

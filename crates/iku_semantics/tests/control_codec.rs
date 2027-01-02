@@ -1,3 +1,5 @@
+//! Storage and encoding of HTTP methods, protocol identifiers and status codes.
+
 use bytes::{Buf, BufMut, Bytes};
 use iku_semantics::{method::Method, protocol::Protocol, status::StatusCode};
 

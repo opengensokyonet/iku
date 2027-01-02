@@ -140,8 +140,6 @@
 //! [draft-ietf-webtrans-http3-17]: https://datatracker.ietf.org/doc/html/draft-ietf-webtrans-http3-17
 //! [draft-ietf-webtrans-http2-16]: https://datatracker.ietf.org/doc/html/draft-ietf-webtrans-http2-16
 #![no_std]
-#![forbid(unsafe_code)]
-#![warn(missing_docs)]
 #![feature(impl_trait_in_assoc_type)]
 
 extern crate alloc;

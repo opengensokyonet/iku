@@ -1,3 +1,5 @@
+//! Parsing and encoding URI components across buffer boundaries.
+
 use bytes::{Buf, BufMut, Bytes};
 use iku_uri::{Authority, PathAndQuery, Scheme};
 use nitori_bytes::AsBuf;

@@ -108,13 +108,13 @@
 //! The package does not use the standard library; it needs `alloc`.
 //!
 //! [RFC 9297]: https://www.rfc-editor.org/rfc/rfc9297.html
-#![cfg_attr(not(test), no_std)]
-#![forbid(unsafe_code)]
-#![warn(missing_docs)]
+#![no_std]
 #![feature(impl_trait_in_assoc_type)]
 
 #[cfg(test)]
 extern crate alloc;
+#[cfg(test)]
+extern crate std;
 
 mod capsule;
 mod capsule_type;

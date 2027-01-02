@@ -1,3 +1,5 @@
+//! Parsing typed fields from repeated lines and segmented values.
+
 use core::ptr;
 
 use bytes::{Buf, Bytes};

@@ -74,8 +74,6 @@
 //!
 //! [RFC 9651]: https://www.rfc-editor.org/rfc/rfc9651.html
 #![no_std]
-#![forbid(unsafe_code)]
-#![warn(missing_docs)]
 
 extern crate alloc;
 

@@ -1,3 +1,5 @@
+//! Borrowed views of field names, values and indexing policies.
+
 use core::{cell::Cell, ptr};
 
 use bytes::{Buf, Bytes, buf::Chain};

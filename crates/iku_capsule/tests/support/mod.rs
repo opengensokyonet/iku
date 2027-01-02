@@ -1,3 +1,5 @@
+//! Shared checks for in-memory capsule operations.
+
 use core::{
     pin::pin,
     task::{Context, Poll, Waker},

@@ -48,8 +48,6 @@
 //! [RFC 7541]: https://www.rfc-editor.org/rfc/rfc7541.html
 //! [RFC 9204]: https://www.rfc-editor.org/rfc/rfc9204.html
 #![no_std]
-#![forbid(unsafe_code)]
-#![warn(missing_docs)]
 #![warn(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,

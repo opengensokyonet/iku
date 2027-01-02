@@ -1,3 +1,5 @@
+//! Reading built-in and custom field lines across chunk boundaries.
+
 use std::ptr;
 
 use bytes::{Buf, Bytes, buf::Chain};

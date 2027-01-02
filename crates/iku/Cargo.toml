@@ -66,3 +66,6 @@ iku_semantics_extended_connect = { workspace = true, optional = true }
 iku_structured_fields = { workspace = true, optional = true }
 iku_uri = { workspace = true, optional = true }
 iku_web_transport = { workspace = true, optional = true }
+
+[lints]
+workspace = true
